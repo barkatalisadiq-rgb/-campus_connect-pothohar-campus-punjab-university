@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://pu-pothohar-campus.web.app/sitemap.xml

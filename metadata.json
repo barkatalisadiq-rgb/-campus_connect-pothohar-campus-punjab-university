@@ -1,0 +1,6 @@
+{
+  "name": "Campus Connect — PU Pothohar Campus",
+  "description": "Official campus events, student registration, notice board, and administration portal for University of the Punjab, Pothohar Campus Gujar Khan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,33 @@
+{
+  "firestore": {
+    "database": "ai-studio-campusconnectpup-4bcd2279-cc85-482d-a1b5-b0e7a3204dbc",
+    "rules": "firestore.rules"
+  },
+  "hosting": {
+    "site": "pu-pothohar-campus",
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**",
+      "campus_connect_complete.zip"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "/assets/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      }
+    ]
+  }
+}
