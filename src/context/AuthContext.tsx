@@ -26,8 +26,7 @@ export type AppPage =
   | 'contact'
   | 'login'
   | 'signup'
-  | 'admin'
-  | 'panaflex';
+  | 'admin';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'barkatalisadiq@gmail.com';
 

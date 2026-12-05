@@ -51,151 +51,148 @@
   box-shadow: 0 14px 30px -14px rgba(28, 25, 23, 0.16);
 }
 
-/* Dark Mode Surface, Text, Border & Interactive Overrides (excluding physical Panaflex artboard) */
 @layer utilities {
-  html.dark .bg-white:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-white {
     background-color: #161a23;
   }
 
-  html.dark .bg-white\/92:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-white\/92 {
     background-color: rgba(22, 26, 35, 0.94);
   }
 
-  html.dark .bg-white\/95:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-white\/95 {
     background-color: rgba(22, 26, 35, 0.96);
   }
 
-  html.dark .bg-\[\#FBF9F5\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#FBF9F5\] {
     background-color: #12161e;
   }
 
-  html.dark .bg-\[\#FBF9F5\]\/95:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .bg-\[\#FBF9F5\]\/96:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#FBF9F5\]\/95,
+  html.dark .bg-\[\#FBF9F5\]\/96 {
     background-color: rgba(18, 22, 30, 0.96);
   }
 
-  html.dark .bg-\[\#F3EFE6\]:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .bg-\[\#FAF7F0\]:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .bg-\[\#F5F5F4\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#F3EFE6\],
+  html.dark .bg-\[\#FAF7F0\],
+  html.dark .bg-\[\#F5F5F4\] {
     background-color: #1e2430;
   }
 
-  html.dark .bg-\[\#F3EFE6\]\/88:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#F3EFE6\]\/88 {
     background-color: rgba(22, 26, 35, 0.92);
   }
 
-  html.dark .bg-\[\#FAF7F0\]\/60:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .bg-\[\#FAF7F0\]\/75:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#FAF7F0\]\/60,
+  html.dark .bg-\[\#FAF7F0\]\/75 {
     background-color: rgba(30, 36, 48, 0.78);
   }
 
-  html.dark .bg-\[\#1E3A8A\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#1E3A8A\] {
     background-color: #2563eb;
   }
 
-  html.dark .bg-\[\#1E3A8A\]\/5:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .bg-\[\#1E3A8A\]\/8:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#1E3A8A\]\/5,
+  html.dark .bg-\[\#1E3A8A\]\/8 {
     background-color: rgba(59, 130, 246, 0.16);
   }
 
-  html.dark .bg-\[\#14532D\]\/5:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .bg-\[\#14532D\]\/10:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#14532D\]\/5,
+  html.dark .bg-\[\#14532D\]\/10 {
     background-color: rgba(16, 185, 129, 0.14);
   }
 
-  html.dark .bg-\[\#9A3412\]\/5:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .bg-\[\#D97706\]\/5:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .bg-\[\#9A3412\]\/5,
+  html.dark .bg-\[\#D97706\]\/5 {
     background-color: rgba(251, 146, 60, 0.14);
   }
 
-  html.dark .hover\:bg-\[\#FAF7F0\]:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .hover\:bg-\[\#F3EFE6\]:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .hover\:bg-\[\#FAF7F0\]:hover,
+  html.dark .hover\:bg-\[\#F3EFE6\]:hover {
     background-color: #252c3b;
   }
 
-  html.dark .hover\:bg-\[\#1E3A8A\]:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .hover\:bg-\[\#172554\]:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .hover\:bg-\[\#1E3A8A\]:hover,
+  html.dark .hover\:bg-\[\#172554\]:hover {
     background-color: #1d4ed8;
   }
 
-  html.dark .focus\:bg-white:focus:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .focus\:bg-white:focus {
     background-color: #1b202b;
   }
 
-  /* Text colors */
-  html.dark .text-\[\#1C1917\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .text-\[\#1C1917\] {
     color: #f4f1ea;
   }
 
-  html.dark .text-\[\#44403C\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .text-\[\#44403C\] {
     color: #d6d3cd;
   }
 
-  html.dark .text-\[\#57534E\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .text-\[\#57534E\] {
     color: #b2aba0;
   }
 
-  html.dark .text-\[\#78716C\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .text-\[\#78716C\] {
     color: #968f84;
   }
 
-  html.dark .text-\[\#1E3A8A\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .text-\[\#1E3A8A\] {
     color: #93c5fd;
   }
 
-  html.dark .text-\[\#9A3412\]:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .text-\[\#7C2D12\]:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .text-\[\#B45309\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .text-\[\#9A3412\],
+  html.dark .text-\[\#7C2D12\],
+  html.dark .text-\[\#B45309\] {
     color: #fdba74;
   }
 
-  html.dark .text-\[\#14532D\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .text-\[\#14532D\] {
     color: #6ee7b7;
   }
 
-  html.dark .hover\:text-\[\#1C1917\]:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .hover\:text-\[\#1C1917\]:hover {
     color: #ffffff;
   }
 
-  html.dark .hover\:text-\[\#1E3A8A\]:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .group:hover .group-hover\:text-\[\#1E3A8A\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .hover\:text-\[\#1E3A8A\]:hover,
+  html.dark .group:hover .group-hover\:text-\[\#1E3A8A\] {
     color: #93c5fd;
   }
 
-  html.dark .hover\:text-white:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .hover\:text-white:hover {
     color: #ffffff;
   }
 
-  /* Borders & Dividers */
-  html.dark .border-\[\#E5DEC9\]:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .border-\[\#D6CEBE\]:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .border-\[\#F0EAE0\]:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .border-\[\#C7BFA9\]:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .border-white\/80:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .border-white\/40:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .border-\[\#E5DEC9\],
+  html.dark .border-\[\#D6CEBE\],
+  html.dark .border-\[\#F0EAE0\],
+  html.dark .border-\[\#C7BFA9\],
+  html.dark .border-white\/80,
+  html.dark .border-white\/40 {
     border-color: #2b3240;
   }
 
-  html.dark .divide-\[\#E5DEC9\] > :not(:last-child):not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .divide-\[\#F0EAE0\] > :not(:last-child):not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .divide-\[\#E5DEC9\] > :not(:last-child),
+  html.dark .divide-\[\#F0EAE0\] > :not(:last-child) {
     border-color: #2b3240;
   }
 
-  html.dark .hover\:border-\[\#1C1917\]:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .hover\:border-\[\#C7BFA9\]:hover:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .hover\:border-\[\#1C1917\]:hover,
+  html.dark .hover\:border-\[\#C7BFA9\]:hover {
     border-color: #64748b;
   }
 
-  html.dark .border-\[\#1E3A8A\]:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .border-\[\#1E3A8A\] {
     border-color: #3b82f6;
   }
 
-  html.dark .border-\[\#14532D\]\/30:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .border-\[\#14532D\]\/30 {
     border-color: rgba(110, 231, 183, 0.35);
   }
 
-  html.dark .border-\[\#9A3412\]\/30:not(.panaflex-print-sheet, .panaflex-print-sheet *),
-  html.dark .border-\[\#9A3412\]\/40:not(.panaflex-print-sheet, .panaflex-print-sheet *) {
+  html.dark .border-\[\#9A3412\]\/30,
+  html.dark .border-\[\#9A3412\]\/40 {
     border-color: rgba(253, 186, 116, 0.35);
   }
 
@@ -220,33 +217,5 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-}
-
-@media print {
-  @page {
-    size: 24in 48in;
-    margin: 0;
-  }
-
-  header,
-  footer,
-  .panaflex-no-print {
-    display: none !important;
-  }
-
-  body {
-    background: #ffffff !important;
-    margin: 0 !important;
-    padding: 0 !important;
-  }
-
-  .panaflex-print-sheet {
-    width: 24in !important;
-    height: 48in !important;
-    max-width: none !important;
-    box-shadow: none !important;
-    border: none !important;
-    margin: 0 !important;
   }
 }

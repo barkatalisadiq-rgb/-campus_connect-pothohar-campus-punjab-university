@@ -13,24 +13,13 @@ import { EventsPage } from './pages/EventsPage';
 import { HomePage } from './pages/HomePage';
 import { MyRegistrationsPage } from './pages/MyRegistrationsPage';
 import { NoticesPage } from './pages/NoticesPage';
-import { PanaflexPage } from './pages/PanaflexPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { fetchEvents, fetchNotices } from './services/campusFirestore';
 import type { AuthUser, CampusEvent, CampusNotice } from './types';
 
-function getInitialPage(): AppPage {
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (window.location.hash === '#panaflex' || params.get('page') === 'panaflex') {
-      return 'panaflex';
-    }
-  }
-  return 'events';
-}
-
 function CampusConnectShell() {
   const { user, authReady } = useAuth();
-  const [currentPage, setCurrentPage] = useState<AppPage>(getInitialPage);
+  const [currentPage, setCurrentPage] = useState<AppPage>('events');
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [pendingRedirect, setPendingRedirect] = useState<{
     page: AppPage;
@@ -164,10 +153,6 @@ function CampusConnectShell() {
             {currentPage === 'admin' && (
               <AdminPage events={events} notices={notices} onRefreshAll={loadPublicData} />
             )}
-
-            {currentPage === 'panaflex' && (
-              <PanaflexPage onNavigate={(page) => handleNavigate(page)} />
-            )}
           </motion.div>
         </AnimatePresence>
       </div>
@@ -212,13 +197,6 @@ function CampusConnectShell() {
               className="cursor-pointer transition-colors hover:text-[#1C1917]"
             >
               Admin Portal
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('panaflex')}
-              className="cursor-pointer transition-colors hover:text-[#1E3A8A]"
-            >
-              Exhibition Panaflex (2×4 ft)
             </button>
           </div>
         </div>
