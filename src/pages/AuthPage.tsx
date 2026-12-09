@@ -6,11 +6,12 @@ import type { AuthUser } from '../types';
 
 interface AuthPageProps {
   mode: 'login' | 'signup';
+  departments: string[];
   onSuccess: (user: AuthUser) => void;
   onNavigate: (page: AppPage) => void;
 }
 
-export function AuthPage({ mode, onSuccess, onNavigate }: AuthPageProps) {
+export function AuthPage({ mode, departments, onSuccess, onNavigate }: AuthPageProps) {
   const { user } = useAuth();
 
   const handleSignedIn = (signedInUser: AuthUser) => {
@@ -28,7 +29,7 @@ export function AuthPage({ mode, onSuccess, onNavigate }: AuthPageProps) {
             <p className="mt-1 text-sm text-[#57534E]">
               {mode === 'signup'
                 ? 'Create an account or sign in to activate your student pass'
-                : 'Sign in with Google, Email, or Phone'}
+                : 'Sign in with Google or Email'}
             </p>
             <div className="mt-3">
               <p className="text-[11px] font-semibold uppercase tracking-widest text-[#1E3A8A]">
@@ -47,6 +48,7 @@ export function AuthPage({ mode, onSuccess, onNavigate }: AuthPageProps) {
             <SignInMethodsPanel
               variant="default"
               initialEmailMode={mode}
+              departments={departments}
               onSignedIn={handleSignedIn}
             />
           )}

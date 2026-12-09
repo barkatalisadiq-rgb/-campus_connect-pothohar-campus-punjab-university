@@ -1,21 +1,24 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
-  RecaptchaVerifier,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
   updateProfile,
+  verifyPasswordResetCode,
 } from 'firebase/auth';
-import type { ConfirmationResult, User as FirebaseUser } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import type { User as FirebaseUser } from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
-import { seedInitialCampusDataIfEmpty } from '../services/campusFirestore';
-import type { AuthUser, UserRole } from '../types';
+import {
+  fetchPortalSettings,
+  seedInitialCampusDataIfEmpty,
+} from '../services/campusFirestore';
+import type { AuthUser, UserAccessStatus, UserRole } from '../types';
 
 export type AppPage =
   | 'home'
@@ -23,12 +26,14 @@ export type AppPage =
   | 'register'
   | 'my-registrations'
   | 'notices'
+  | 'campus-life'
   | 'contact'
   | 'login'
   | 'signup'
   | 'admin';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'barkatalisadiq@gmail.com';
+export const PASSWORD_RESET_TTL_MS = 5 * 60 * 1000;
 
 export function formatAuthError(err: unknown): string {
   if (!err || typeof err !== 'object') return 'Authentication failed. Please try again.';
@@ -48,24 +53,9 @@ export function formatAuthError(err: unknown): string {
       return 'Sign-in popup was closed before completing login.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized in Firebase Authentication Settings.';
-    case 'auth/billing-not-enabled':
-      return 'Real SMS OTP requires upgrading Firebase to the Blaze billing plan (or add a Test Phone Number in Firebase Console → Authentication → Sign-in method → Phone). Google & Email sign-in work free without billing.';
-    case 'auth/operation-not-allowed': {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.toLowerCase().includes('region')) {
-        return 'SMS for this country (+92 Pakistan) is blocked in Firebase Console → Authentication → Settings → SMS region policy. Enable Pakistan (+92) there to send SMS codes.';
-      }
-      if (msg.toLowerCase().includes('billing')) {
-        return 'Real SMS OTP requires the Firebase Blaze plan (or use Test Phone Numbers in Firebase Console → Authentication → Sign-in method → Phone).';
-      }
-      return 'This sign-in method is not enabled in Firebase Authentication.';
-    }
-    case 'auth/invalid-phone-number':
-      return 'Please enter a valid mobile number (for example +923001234567 or 03001234567).';
-    case 'auth/invalid-verification-code':
-      return 'The 6-digit verification code is incorrect. Please check and try again.';
-    case 'auth/code-expired':
-      return 'Verification code expired. Please request a new code.';
+    case 'auth/expired-action-code':
+    case 'auth/invalid-action-code':
+      return 'This password reset link has expired or already been used. Please request a fresh link.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a few minutes and try again.';
     default:
@@ -76,39 +66,65 @@ export function formatAuthError(err: unknown): string {
 interface AuthContextValue {
   user: AuthUser | null;
   authReady: boolean;
-  signInWithGoogle: () => Promise<AuthUser>;
-  signInWithEmail: (email: string, password: string) => Promise<AuthUser>;
-  signUpWithEmail: (name: string, email: string, password: string) => Promise<AuthUser>;
+  signInWithGoogle: (department?: string) => Promise<AuthUser>;
+  signInWithEmail: (email: string, password: string, department?: string) => Promise<AuthUser>;
+  signUpWithEmail: (
+    name: string,
+    email: string,
+    password: string,
+    department?: string
+  ) => Promise<AuthUser>;
   sendPasswordReset: (email: string) => Promise<void>;
+  verifyResetCode: (oobCode: string) => Promise<string>;
+  confirmEmailPasswordReset: (oobCode: string, newPassword: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshAuthUser: () => Promise<AuthUser | null>;
-  startPhoneSignIn: (
-    phoneNumber: string,
-    recaptchaContainer: HTMLElement
-  ) => Promise<{ confirmationResult: ConfirmationResult; verifier: RecaptchaVerifier }>;
-  confirmPhoneCode: (
-    confirmationResult: ConfirmationResult,
-    code: string
-  ) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const PENDING_DEPT_PREFIX = 'cc_login_dept_v1_';
 
-async function resolveAuthUser(fbUser: FirebaseUser): Promise<AuthUser> {
+function savePendingDepartment(uid: string, department?: string): void {
+  const clean = (department || '').trim().slice(0, 60);
+  if (!clean) return;
+  try {
+    localStorage.setItem(`${PENDING_DEPT_PREFIX}${uid}`, clean);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readPendingDepartment(uid: string): string {
+  try {
+    return (localStorage.getItem(`${PENDING_DEPT_PREFIX}${uid}`) || '').trim().slice(0, 60);
+  } catch {
+    return '';
+  }
+}
+
+function clearPendingDepartment(uid: string): void {
+  try {
+    localStorage.removeItem(`${PENDING_DEPT_PREFIX}${uid}`);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+async function resolveAuthUser(fbUser: FirebaseUser, preferredDepartment?: string): Promise<AuthUser> {
   const email = (fbUser.email || '').trim().toLowerCase();
-  const isPhoneProvider = fbUser.providerData.some((p) => p.providerId === 'phone');
-  const verified = Boolean(fbUser.emailVerified || isPhoneProvider);
-  const providerId =
-    fbUser.providerData[0]?.providerId || (fbUser.phoneNumber ? 'phone' : 'password');
-  const displayName = (
-    fbUser.displayName ||
-    (email ? email.split('@')[0] : '') ||
-    fbUser.phoneNumber ||
-    'Campus Member'
-  )
-    .trim()
-    .slice(0, 100);
+  const verified = Boolean(fbUser.emailVerified);
+  const providerId = fbUser.providerData[0]?.providerId || 'password';
+  const rawName = (fbUser.displayName || (email ? email.split('@')[0] : '') || 'Campus Member').trim();
+  const displayName = (rawName.length >= 2 ? rawName : 'Campus Member').slice(0, 100);
+  const phoneString = (fbUser.phoneNumber || '').slice(0, 30);
+  const nowIso = new Date().toISOString();
+
+  const cleanPreferredDept = (preferredDepartment || '').trim().slice(0, 60);
+  if (cleanPreferredDept) {
+    savePendingDepartment(fbUser.uid, cleanPreferredDept);
+  }
+  const pendingDept = cleanPreferredDept || readPendingDepartment(fbUser.uid);
 
   let isRosterAdmin = false;
   if (verified) {
@@ -122,23 +138,72 @@ async function resolveAuthUser(fbUser: FirebaseUser): Promise<AuthUser> {
 
   const isBootstrappedAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL && Boolean(fbUser.emailVerified);
   const role: UserRole = isBootstrappedAdmin || isRosterAdmin ? 'admin' : 'student';
+  let accessStatus: UserAccessStatus = role === 'admin' ? 'approved' : 'pending';
+  let resolvedDepartment = pendingDept;
 
   if (verified) {
     try {
+      const [userSnap, portalSettings] = await Promise.all([
+        getDoc(doc(db, 'users', fbUser.uid)),
+        fetchPortalSettings(),
+      ]);
       const userRef = doc(db, 'users', fbUser.uid);
-      const userSnap = await getDoc(userRef);
+
       if (!userSnap.exists()) {
+        accessStatus =
+          role === 'admin'
+            ? 'approved'
+            : portalSettings.requireUserApproval
+              ? 'pending'
+              : 'approved';
+
         await setDoc(userRef, {
           uid: fbUser.uid,
-          name: displayName.length >= 2 ? displayName : 'Campus Member',
-          email: fbUser.email || '',
-          role: 'student',
+          name: displayName,
+          email: (fbUser.email || '').slice(0, 190),
+          phoneNumber: phoneString,
+          department: resolvedDepartment,
+          providerId: providerId.slice(0, 40),
+          role,
+          accessStatus,
+          lastLoginAt: nowIso,
           createdAt: serverTimestamp(),
         });
+        clearPendingDepartment(fbUser.uid);
+      } else {
+        const existingData = userSnap.data() as {
+          accessStatus?: UserAccessStatus;
+          phoneNumber?: string;
+          name?: string;
+          department?: string;
+        };
+        const storedStatus = existingData.accessStatus;
+        accessStatus =
+          role === 'admin'
+            ? 'approved'
+            : storedStatus === 'pending' ||
+                storedStatus === 'approved' ||
+                storedStatus === 'blocked'
+              ? storedStatus
+              : 'approved';
+
+        resolvedDepartment = (pendingDept || existingData.department || '').trim().slice(0, 60);
+
+        await updateDoc(userRef, {
+          name: displayName || existingData.name || 'Campus Member',
+          phoneNumber: phoneString || existingData.phoneNumber || '',
+          department: resolvedDepartment,
+          providerId: providerId.slice(0, 40),
+          lastLoginAt: nowIso,
+          accessStatus,
+        });
+        clearPendingDepartment(fbUser.uid);
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${fbUser.uid}`);
     }
+  } else if (role === 'admin') {
+    accessStatus = 'approved';
   }
 
   if (role === 'admin') {
@@ -150,9 +215,11 @@ async function resolveAuthUser(fbUser: FirebaseUser): Promise<AuthUser> {
     name: displayName,
     email: fbUser.email || '',
     phoneNumber: fbUser.phoneNumber || undefined,
+    department: resolvedDepartment || undefined,
     verified,
     providerId,
     role,
+    accessStatus,
   };
 }
 
@@ -173,20 +240,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(resolved);
         })
         .catch(() => {
-          const isPhoneProvider = fbUser.providerData.some((p) => p.providerId === 'phone');
-          const verified = Boolean(fbUser.emailVerified || isPhoneProvider);
+          const verified = Boolean(fbUser.emailVerified);
+          const isFallbackAdmin =
+            (fbUser.email || '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL && fbUser.emailVerified;
           setUser({
             id: fbUser.uid,
-            name: fbUser.displayName || fbUser.phoneNumber || 'Campus Member',
+            name: fbUser.displayName || 'Campus Member',
             email: fbUser.email || '',
             phoneNumber: fbUser.phoneNumber || undefined,
+            department: readPendingDepartment(fbUser.uid) || undefined,
             verified,
             providerId: fbUser.providerData[0]?.providerId || 'password',
-            role:
-              (fbUser.email || '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL &&
-              fbUser.emailVerified
-                ? 'admin'
-                : 'student',
+            role: isFallbackAdmin ? 'admin' : 'student',
+            accessStatus: isFallbackAdmin ? 'approved' : 'pending',
           });
         })
         .finally(() => {
@@ -197,31 +263,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => unsubscribe();
   }, []);
 
-  const signInWithGoogle = useCallback(async (): Promise<AuthUser> => {
+  const signInWithGoogle = useCallback(async (department?: string): Promise<AuthUser> => {
     const credential = await signInWithPopup(auth, googleProvider);
-    const resolved = await resolveAuthUser(credential.user);
+    const resolved = await resolveAuthUser(credential.user, department);
     setUser(resolved);
     setAuthReady(true);
     return resolved;
   }, []);
 
-  const signInWithEmail = useCallback(async (email: string, password: string): Promise<AuthUser> => {
-    const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-    const resolved = await resolveAuthUser(credential.user);
-    setUser(resolved);
-    setAuthReady(true);
-    return resolved;
-  }, []);
+  const signInWithEmail = useCallback(
+    async (email: string, password: string, department?: string): Promise<AuthUser> => {
+      const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const resolved = await resolveAuthUser(credential.user, department);
+      setUser(resolved);
+      setAuthReady(true);
+      return resolved;
+    },
+    []
+  );
 
   const signUpWithEmail = useCallback(
-    async (name: string, email: string, password: string): Promise<AuthUser> => {
+    async (
+      name: string,
+      email: string,
+      password: string,
+      department?: string
+    ): Promise<AuthUser> => {
       const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      savePendingDepartment(credential.user.uid, department);
       const cleanName = name.trim().slice(0, 100);
       if (cleanName) {
         await updateProfile(credential.user, { displayName: cleanName });
       }
       await sendEmailVerification(credential.user);
-      const resolved = await resolveAuthUser(credential.user);
+      const resolved = await resolveAuthUser(credential.user, department);
       setUser(resolved);
       setAuthReady(true);
       return resolved;
@@ -230,8 +305,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const sendPasswordReset = useCallback(async (email: string): Promise<void> => {
-    await sendPasswordResetEmail(auth, email.trim());
+    const cleanEmail = email.trim();
+    const issuedAt = Date.now();
+    const allowedHosts = new Set([
+      'pu-pothohar-campus.web.app',
+      'pu-pothohar-campus.firebaseapp.com',
+      'gen-lang-client-0896542661.firebaseapp.com',
+      'localhost',
+    ]);
+    if (allowedHosts.has(window.location.hostname)) {
+      try {
+        await sendPasswordResetEmail(auth, cleanEmail, {
+          url: `${window.location.origin}/?resetIssuedAt=${issuedAt}`,
+          handleCodeInApp: false,
+        });
+        return;
+      } catch (err) {
+        const code =
+          err && typeof err === 'object' && 'code' in err
+            ? String((err as { code?: unknown }).code || '')
+            : '';
+        if (code !== 'auth/unauthorized-continue-uri') {
+          throw err;
+        }
+      }
+    }
+    await sendPasswordResetEmail(auth, cleanEmail);
   }, []);
+
+  const verifyResetCode = useCallback(async (oobCode: string): Promise<string> => {
+    return verifyPasswordResetCode(auth, oobCode);
+  }, []);
+
+  const confirmEmailPasswordReset = useCallback(
+    async (oobCode: string, newPassword: string): Promise<void> => {
+      await confirmPasswordReset(auth, oobCode, newPassword);
+    },
+    []
+  );
 
   const resendVerificationEmail = useCallback(async (): Promise<void> => {
     if (!auth.currentUser) {
@@ -249,36 +360,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return resolved;
   }, []);
 
-  const startPhoneSignIn = useCallback(
-    async (phoneNumber: string, recaptchaContainer: HTMLElement) => {
-      const raw = phoneNumber.replace(/[\s-]/g, '');
-      const normalized = raw.startsWith('0') && raw.length === 11 ? `+92${raw.slice(1)}` : raw;
-      recaptchaContainer.innerHTML = '';
-      const verifier = new RecaptchaVerifier(auth, recaptchaContainer, {
-        size: 'invisible',
-      });
-      try {
-        const confirmationResult = await signInWithPhoneNumber(auth, normalized, verifier);
-        return { confirmationResult, verifier };
-      } catch (err) {
-        verifier.clear();
-        throw err;
-      }
-    },
-    []
-  );
-
-  const confirmPhoneCode = useCallback(
-    async (confirmationResult: ConfirmationResult, code: string): Promise<AuthUser> => {
-      const credential = await confirmationResult.confirm(code.trim());
-      const resolved = await resolveAuthUser(credential.user);
-      setUser(resolved);
-      setAuthReady(true);
-      return resolved;
-    },
-    []
-  );
-
   const logout = useCallback(async () => {
     await signOut(auth);
     setUser(null);
@@ -293,10 +374,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInWithEmail,
         signUpWithEmail,
         sendPasswordReset,
+        verifyResetCode,
+        confirmEmailPasswordReset,
         resendVerificationEmail,
         refreshAuthUser,
-        startPhoneSignIn,
-        confirmPhoneCode,
         logout,
       }}
     >

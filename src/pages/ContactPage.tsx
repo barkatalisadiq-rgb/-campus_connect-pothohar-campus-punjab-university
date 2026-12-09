@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Mail, MapPin } from 'lucide-react';
+import { Clock, Mail, MapPin, Phone } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AccessGateNotice } from '../components/AccessGateNotice';
 import { EmailVerificationNotice, SignInMethodsPanel } from '../components/SignInMethodsPanel';
 import { useAuth } from '../context/AuthContext';
 import { formatFirebaseErrorMessage, sendContactMessage } from '../services/campusFirestore';
+import type { PortalSettings } from '../types';
 
-export function ContactPage() {
+interface ContactPageProps {
+  portalSettings: PortalSettings;
+}
+
+export function ContactPage({ portalSettings }: ContactPageProps) {
   const { user } = useAuth();
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
@@ -52,7 +58,7 @@ export function ContactPage() {
         subject: subject.trim() || 'General Campus Inquiry',
         message: message.trim(),
       });
-      setSuccess('Your inquiry has been delivered to the Pothohar Campus administration desk.');
+      setSuccess('Your inquiry has been delivered to the campus administration desk.');
       setSubject('');
       setMessage('');
     } catch (err) {
@@ -62,6 +68,10 @@ export function ContactPage() {
     }
   };
 
+  if (user && user.verified && user.role !== 'admin' && user.accessStatus !== 'approved') {
+    return <AccessGateNotice portalSettings={portalSettings} />;
+  }
+
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
       <div className="border border-white/80 bg-white/92 p-6 shadow-md backdrop-blur-md sm:p-8">
@@ -69,12 +79,9 @@ export function ContactPage() {
           Campus Administration Desk
         </p>
         <h1 className="mt-1 font-serif text-4xl font-semibold text-[#1C1917]">
-          Contact Pothohar Campus
+          Contact {portalSettings.campusSubtitle}
         </h1>
-        <p className="mt-2 text-sm text-[#57534E]">
-          Have a question about event eligibility, society bookings, or registration corrections?
-          Send a note directly to the Student Affairs Coordinator.
-        </p>
+        <p className="mt-2 text-sm text-[#57534E]">{portalSettings.contactDescription}</p>
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -87,9 +94,7 @@ export function ContactPage() {
                   <MapPin className="h-3.5 w-3.5" />
                   Location
                 </dt>
-                <dd className="mt-1 text-[#1C1917]">
-                  University of the Punjab, Pothohar Campus, GT Road, Gujar Khan
-                </dd>
+                <dd className="mt-1 text-[#1C1917]">{portalSettings.contactAddress}</dd>
               </div>
               <div className="py-3">
                 <dt className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#78716C]">
@@ -97,23 +102,41 @@ export function ContactPage() {
                   Office Hours
                 </dt>
                 <dd className="mt-1 font-mono text-xs tabular-nums text-[#1C1917]">
-                  Monday – Friday · 08:30 AM – 04:30 PM
+                  {portalSettings.officeHours}
                 </dd>
               </div>
-              <div className="py-3">
-                <dt className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#78716C]">
-                  <Mail className="h-3.5 w-3.5" />
-                  Student Affairs Email
-                </dt>
-                <dd className="mt-1 font-mono text-xs text-[#1E3A8A]">
-                  <a
-                    href="mailto:barkatalisadiq@gmail.com"
-                    className="hover:underline"
-                  >
-                    barkatalisadiq@gmail.com
-                  </a>
-                </dd>
-              </div>
+              {portalSettings.contactPhone && (
+                <div className="py-3">
+                  <dt className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#78716C]">
+                    <Phone className="h-3.5 w-3.5" />
+                    Campus Helpline
+                  </dt>
+                  <dd className="mt-1 font-mono text-xs text-[#1E3A8A]">
+                    <a
+                      href={`tel:${portalSettings.contactPhone.replace(/\s+/g, '')}`}
+                      className="hover:underline"
+                    >
+                      {portalSettings.contactPhone}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {portalSettings.contactEmail && (
+                <div className="py-3">
+                  <dt className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#78716C]">
+                    <Mail className="h-3.5 w-3.5" />
+                    Student Affairs Email
+                  </dt>
+                  <dd className="mt-1 font-mono text-xs text-[#1E3A8A]">
+                    <a
+                      href={`mailto:${portalSettings.contactEmail}`}
+                      className="hover:underline"
+                    >
+                      {portalSettings.contactEmail}
+                    </a>
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
         </div>
@@ -153,8 +176,8 @@ export function ContactPage() {
                   Sign in required to submit an inquiry
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
-                  To verify student identity and prevent spam, please sign in with Google, Email, or
-                  Phone before sending a message.
+                  To verify student identity and prevent spam, please sign in with Google or Email
+                  before sending a message.
                 </p>
               </div>
               <SignInMethodsPanel variant="compact" />

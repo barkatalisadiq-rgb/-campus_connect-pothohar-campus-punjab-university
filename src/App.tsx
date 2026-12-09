@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { AccessGateNotice } from './components/AccessGateNotice';
 import { CampusCrest } from './components/CampusCrest';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/Navbar';
@@ -8,14 +9,29 @@ import type { AppPage } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AdminPage } from './pages/AdminPage';
 import { AuthPage } from './pages/AuthPage';
+import { CampusLifePage } from './pages/CampusLifePage';
 import { ContactPage } from './pages/ContactPage';
 import { EventsPage } from './pages/EventsPage';
 import { HomePage } from './pages/HomePage';
 import { MyRegistrationsPage } from './pages/MyRegistrationsPage';
 import { NoticesPage } from './pages/NoticesPage';
 import { RegisterPage } from './pages/RegisterPage';
-import { fetchEvents, fetchNotices } from './services/campusFirestore';
-import type { AuthUser, CampusEvent, CampusNotice } from './types';
+import {
+  DEFAULT_PORTAL_SETTINGS,
+  fetchEvents,
+  fetchNotices,
+  fetchPortalSettings,
+  fetchResources,
+  fetchSocieties,
+} from './services/campusFirestore';
+import type {
+  AuthUser,
+  CampusEvent,
+  CampusNotice,
+  CampusResource,
+  CampusSociety,
+  PortalSettings,
+} from './types';
 
 function CampusConnectShell() {
   const { user, authReady } = useAuth();
@@ -28,18 +44,35 @@ function CampusConnectShell() {
 
   const [events, setEvents] = useState<CampusEvent[]>([]);
   const [notices, setNotices] = useState<CampusNotice[]>([]);
+  const [societies, setSocieties] = useState<CampusSociety[]>([]);
+  const [resources, setResources] = useState<CampusResource[]>([]);
+  const [portalSettings, setPortalSettings] = useState<PortalSettings>(DEFAULT_PORTAL_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [flashMessage, setFlashMessage] = useState('');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'resetPassword' && params.get('oobCode')) {
+      setCurrentPage('login');
+    }
+  }, []);
 
   const loadPublicData = useCallback(async () => {
     if (!authReady) return;
     try {
-      const [eventsData, noticesData] = await Promise.all([
-        fetchEvents(user?.id ?? null),
-        fetchNotices(),
-      ]);
+      const [eventsData, noticesData, settingsData, societiesData, resourcesData] =
+        await Promise.all([
+          fetchEvents(user?.id ?? null),
+          fetchNotices(),
+          fetchPortalSettings(),
+          fetchSocieties(),
+          fetchResources(),
+        ]);
       setEvents(eventsData);
       setNotices(noticesData);
+      setPortalSettings(settingsData);
+      setSocieties(societiesData);
+      setResources(resourcesData);
     } catch (err) {
       console.error('Failed to load campus data:', err);
     } finally {
@@ -63,6 +96,11 @@ function CampusConnectShell() {
   };
 
   const handleAuthSuccess = (loggedInUser: AuthUser) => {
+    if (loggedInUser.role !== 'admin' && loggedInUser.accessStatus !== 'approved') {
+      setPendingRedirect(null);
+      setCurrentPage('my-registrations');
+      return;
+    }
     if (pendingRedirect) {
       const target = pendingRedirect;
       setPendingRedirect(null);
@@ -84,6 +122,18 @@ function CampusConnectShell() {
   };
 
   const selectedEvent = events.find((e) => e.id === selectedEventId);
+  const isBlockedOrPendingLogin =
+    user !== null &&
+    user.verified &&
+    user.role !== 'admin' &&
+    user.accessStatus !== 'approved' &&
+    currentPage !== 'admin' &&
+    (user.accessStatus === 'blocked' ||
+      currentPage === 'login' ||
+      currentPage === 'signup' ||
+      currentPage === 'register' ||
+      currentPage === 'my-registrations' ||
+      currentPage === 'contact');
 
   return (
     <div className="relative flex min-h-screen flex-col text-[#1C1917]">
@@ -98,63 +148,121 @@ function CampusConnectShell() {
         <div className="absolute inset-0 bg-black/15 transition-colors duration-300 dark:bg-[#090B10]/74" />
       </div>
 
-      <Navbar currentPage={currentPage} onNavigate={(page) => handleNavigate(page)} />
+      <Navbar
+        currentPage={currentPage}
+        portalName={portalSettings.portalName}
+        onNavigate={(page) => handleNavigate(page)}
+      />
+
+      {user &&
+        user.verified &&
+        user.role !== 'admin' &&
+        user.accessStatus === 'pending' &&
+        !isBlockedOrPendingLogin &&
+        currentPage !== 'admin' && (
+          <div className="border-b border-amber-300 bg-amber-50/95 px-6 py-2.5 text-center text-xs font-medium text-amber-950 backdrop-blur-sm dark:border-amber-800 dark:bg-amber-950/90 dark:text-amber-200">
+            Your student account is awaiting administrator approval.{' '}
+            <button
+              type="button"
+              onClick={() => handleNavigate('my-registrations')}
+              className="ml-1 cursor-pointer font-semibold underline"
+            >
+              Check approval status
+            </button>
+          </div>
+        )}
 
       <div className="flex-1">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={currentPage}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          >
-            {currentPage === 'home' && (
-              <HomePage events={events} notices={notices} onNavigate={handleNavigate} />
-            )}
+        {isBlockedOrPendingLogin ? (
+          <AccessGateNotice portalSettings={portalSettings} />
+        ) : (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={currentPage}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {currentPage === 'home' && (
+                <HomePage
+                  events={events}
+                  notices={notices}
+                  portalSettings={portalSettings}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-            {currentPage === 'events' && (
-              <EventsPage
-                events={events}
-                loading={loading}
-                flashMessage={flashMessage}
-                onDismissFlash={() => setFlashMessage('')}
-                onNavigate={handleNavigate}
-              />
-            )}
+              {currentPage === 'events' && (
+                <EventsPage
+                  events={events}
+                  loading={loading}
+                  flashMessage={flashMessage}
+                  portalSettings={portalSettings}
+                  onDismissFlash={() => setFlashMessage('')}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-            {currentPage === 'register' && (
-              <RegisterPage
-                event={selectedEvent}
-                onSuccess={handleRegistrationSuccess}
-                onNavigate={(page) => handleNavigate(page)}
-              />
-            )}
+              {currentPage === 'register' && (
+                <RegisterPage
+                  event={selectedEvent}
+                  portalSettings={portalSettings}
+                  onSuccess={handleRegistrationSuccess}
+                  onNavigate={(page) => handleNavigate(page)}
+                />
+              )}
 
-            {currentPage === 'my-registrations' && (
-              <MyRegistrationsPage
-                onNavigate={(page) => handleNavigate(page)}
-                onRefreshEvents={loadPublicData}
-              />
-            )}
+              {currentPage === 'my-registrations' && (
+                <MyRegistrationsPage
+                  portalSettings={portalSettings}
+                  onNavigate={(page) => handleNavigate(page)}
+                  onRefreshEvents={loadPublicData}
+                />
+              )}
 
-            {currentPage === 'notices' && <NoticesPage notices={notices} loading={loading} />}
+              {currentPage === 'notices' && (
+                <NoticesPage
+                  notices={notices}
+                  loading={loading}
+                  portalSettings={portalSettings}
+                />
+              )}
 
-            {currentPage === 'contact' && <ContactPage />}
+              {currentPage === 'campus-life' && (
+                <CampusLifePage
+                  societies={societies}
+                  resources={resources}
+                  loading={loading}
+                  portalSettings={portalSettings}
+                  onNavigate={(page) => handleNavigate(page)}
+                />
+              )}
 
-            {(currentPage === 'login' || currentPage === 'signup') && (
-              <AuthPage
-                mode={currentPage}
-                onSuccess={handleAuthSuccess}
-                onNavigate={(page) => handleNavigate(page)}
-              />
-            )}
+              {currentPage === 'contact' && <ContactPage portalSettings={portalSettings} />}
 
-            {currentPage === 'admin' && (
-              <AdminPage events={events} notices={notices} onRefreshAll={loadPublicData} />
-            )}
-          </motion.div>
-        </AnimatePresence>
+              {(currentPage === 'login' || currentPage === 'signup') && (
+                <AuthPage
+                  mode={currentPage}
+                  departments={portalSettings.departments}
+                  onSuccess={handleAuthSuccess}
+                  onNavigate={(page) => handleNavigate(page)}
+                />
+              )}
+
+              {currentPage === 'admin' && (
+                <AdminPage
+                  events={events}
+                  notices={notices}
+                  societies={societies}
+                  resources={resources}
+                  portalSettings={portalSettings}
+                  onRefreshAll={loadPublicData}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        )}
       </div>
 
       <footer className="mt-16 border-t border-[#E5DEC9] bg-[#F3EFE6]/88 backdrop-blur-sm">
@@ -162,9 +270,11 @@ function CampusConnectShell() {
           <div className="flex items-center gap-3">
             <CampusCrest className="h-9 w-9 shrink-0" />
             <div>
-              <p className="font-serif text-base font-semibold text-[#1C1917]">Campus Connect</p>
+              <p className="font-serif text-base font-semibold text-[#1C1917]">
+                {portalSettings.portalName}
+              </p>
               <p className="text-xs text-[#57534E]">
-                University of the Punjab · Pothohar Campus, Gujar Khan
+                {portalSettings.campusName} · {portalSettings.campusSubtitle}
               </p>
             </div>
           </div>
@@ -176,6 +286,13 @@ function CampusConnectShell() {
               className="cursor-pointer transition-colors hover:text-[#1C1917]"
             >
               Events
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate('campus-life')}
+              className="cursor-pointer transition-colors hover:text-[#1C1917]"
+            >
+              Campus Life
             </button>
             <button
               type="button"

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock, Star, XCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AccessGateNotice } from '../components/AccessGateNotice';
 import { EventImage } from '../components/EventImage';
 import { EmailVerificationNotice } from '../components/SignInMethodsPanel';
 import { useAuth } from '../context/AuthContext';
@@ -11,10 +12,12 @@ import {
   requestCancellation,
   submitFeedback,
 } from '../services/campusFirestore';
-import type { StudentRegistration } from '../types';
+import type { PortalSettings, StudentRegistration } from '../types';
+import { isSportsEventCategory } from '../types';
 import { formatDateDisplay, formatTimeDisplay, todayYmd } from '../utils/formatters';
 
 interface MyRegistrationsPageProps {
+  portalSettings: PortalSettings;
   onNavigate: (page: AppPage) => void;
   onRefreshEvents: () => void;
 }
@@ -29,7 +32,11 @@ const RATING_LABELS: Record<number, string> = {
   5: '5 - Excellent',
 };
 
-export function MyRegistrationsPage({ onNavigate, onRefreshEvents }: MyRegistrationsPageProps) {
+export function MyRegistrationsPage({
+  portalSettings,
+  onNavigate,
+  onRefreshEvents,
+}: MyRegistrationsPageProps) {
   const { user } = useAuth();
   const [items, setItems] = useState<StudentRegistration[]>([]);
   const [loading, setLoading] = useState(false);
@@ -66,8 +73,8 @@ export function MyRegistrationsPage({ onNavigate, onRefreshEvents }: MyRegistrat
         <div className="border border-[#E5DEC9] bg-white p-8 text-center shadow-sm">
           <h1 className="font-serif text-3xl font-semibold text-[#1C1917]">My Registrations</h1>
           <p className="mt-2 text-sm text-[#57534E]">
-            Sign in with Google, Email, or Phone to view your event passes, request cancellations,
-            or submit post-event feedback.
+            Sign in with Google or Email to view your event passes, request cancellations, or submit
+            post-event feedback.
           </p>
           <motion.button
             type="button"
@@ -93,6 +100,10 @@ export function MyRegistrationsPage({ onNavigate, onRefreshEvents }: MyRegistrat
         </div>
       </main>
     );
+  }
+
+  if (user.role !== 'admin' && user.accessStatus !== 'approved') {
+    return <AccessGateNotice portalSettings={portalSettings} />;
   }
 
   const today = todayYmd();
@@ -256,9 +267,26 @@ export function MyRegistrationsPage({ onNavigate, onRefreshEvents }: MyRegistrat
                         </p>
                       </div>
                       <div>
-                        <span className="text-[#78716C]">Registered On</span>
-                        <p className="mt-0.5 font-mono tabular-nums text-[#1C1917]">
-                          {formatDateDisplay(reg.registration_date.slice(0, 10))}
+                        <span className="text-[#78716C]">
+                          {isSportsEventCategory(ev.category)
+                            ? 'Role & Registered On'
+                            : 'Registered On'}
+                        </span>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[#1C1917]">
+                          {isSportsEventCategory(ev.category) && (
+                            <span
+                              className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                                (reg.participant_role || 'Player') === 'Player'
+                                  ? 'bg-[#0F2557] text-white'
+                                  : 'border border-[#1E3A8A]/30 bg-blue-50 text-[#1E3A8A]'
+                              }`}
+                            >
+                              {reg.participant_role || 'Player'}
+                            </span>
+                          )}
+                          <span className="font-mono tabular-nums">
+                            {formatDateDisplay(reg.registration_date.slice(0, 10))}
+                          </span>
                         </p>
                       </div>
                       <div>
@@ -285,6 +313,17 @@ export function MyRegistrationsPage({ onNavigate, onRefreshEvents }: MyRegistrat
                         </p>
                       </div>
                     </div>
+
+                    {reg.custom_fields && Object.keys(reg.custom_fields).length > 0 && (
+                      <div className="mt-3 space-y-1 border-b border-[#F0EAE0] pb-3 text-xs">
+                        {Object.entries(reg.custom_fields).map(([label, val]) => (
+                          <div key={label} className="flex justify-between gap-2">
+                            <span className="text-[#78716C]">{label}:</span>
+                            <span className="font-medium text-[#1C1917]">{val}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Actions */}

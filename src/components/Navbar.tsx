@@ -4,13 +4,15 @@ import { AnimatePresence, motion, useScroll, useSpring } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import type { AppPage } from '../context/AuthContext';
 import { ThemeSwitcher } from './ThemeSwitcher';
+import { UpdatesBell } from './UpdatesBell';
 
 interface NavbarProps {
   currentPage: AppPage;
+  portalName?: string;
   onNavigate: (page: AppPage) => void;
 }
 
-export function Navbar({ currentPage, onNavigate }: NavbarProps) {
+export function Navbar({ currentPage, portalName = 'Campus Connect', onNavigate }: NavbarProps) {
   const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { scrollYProgress } = useScroll();
@@ -28,6 +30,7 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
   const navItems: { label: string; page: AppPage }[] = [
     { label: 'Events', page: 'events' },
     { label: 'My Passes', page: 'my-registrations' },
+    { label: 'Campus Life', page: 'campus-life' },
     { label: 'Notices', page: 'notices' },
     { label: 'Contact', page: 'contact' },
     { label: 'Admin', page: 'admin' },
@@ -35,7 +38,7 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#E5DEC9] bg-[#FBF9F5]/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-4">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
         {/* Zone 1: Single text element wordmark */}
         <motion.button
           type="button"
@@ -44,13 +47,13 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
           onClick={() => handleNav('home')}
           className="cursor-pointer whitespace-nowrap shrink-0 font-serif text-xl font-semibold tracking-tight text-[#1C1917] transition-colors hover:text-[#1E3A8A] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3A8A]"
         >
-          Campus Connect
+          {portalName}
         </motion.button>
 
-        {/* Zone 2: 5 concise single-line text links */}
+        {/* Zone 2: Concise single-line navigation links */}
         <nav
           aria-label="Primary Navigation"
-          className="hidden items-center gap-6 md:flex"
+          className="hidden items-center gap-5 md:flex"
         >
           {navItems.map((item) => {
             const isActive =
@@ -78,8 +81,9 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
           })}
         </nav>
 
-        {/* Zone 3: Theme switcher & primary action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Updates bell, theme switcher & primary action */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <UpdatesBell onNavigate={handleNav} />
           <div className="hidden md:inline-flex">
             <ThemeSwitcher idPrefix="desktop" showLabels="responsive" />
           </div>

@@ -26,8 +26,8 @@ service cloud.firestore {
 
     function isVerifiedUser() {
       return isSignedIn() && (
-        ('email_verified' in request.auth.token && request.auth.token.email_verified == true) ||
-        ('firebase' in request.auth.token && request.auth.token.firebase.sign_in_provider == 'phone')
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true
       );
     }
 
@@ -48,14 +48,41 @@ service cloud.firestore {
       );
     }
 
+    function isApprovedUser() {
+      return isVerifiedUser() && (
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          (
+            !('accessStatus' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accessStatus == 'approved'
+          )
+        )
+      );
+    }
+
+    function isApprovalRequiredByDefault() {
+      return !exists(/databases/$(database)/documents/settings/portal) ||
+        get(/databases/$(database)/documents/settings/portal).data.requireUserApproval == true;
+    }
+
     // --- Validation Blueprints ---
     function isValidUser(data) {
-      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'name', 'email', 'role', 'createdAt']) &&
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'phoneNumber', 'providerId', 'role', 'accessStatus', 'lastLoginAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'phoneNumber', 'providerId', 'role', 'accessStatus', 'department', 'lastLoginAt', 'createdAt'
+        ]) &&
         isValidId(data.uid) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
         data.email is string && data.email.size() <= 190 &&
+        data.phoneNumber is string && data.phoneNumber.size() <= 30 &&
+        data.providerId is string && data.providerId.size() >= 2 && data.providerId.size() <= 40 &&
         data.role in ['student', 'admin'] &&
+        data.accessStatus in ['pending', 'approved', 'blocked'] &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 60)) &&
+        data.lastLoginAt is string && data.lastLoginAt.size() <= 40 &&
         data.createdAt is timestamp;
     }
 
@@ -67,6 +94,43 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
         isValidId(data.addedBy) &&
         data.createdAt is timestamp;
+    }
+
+    function isValidPortalSettings(data) {
+      return data.keys().hasAll([
+          'id', 'portalName', 'campusName', 'campusSubtitle',
+          'contactEmail', 'contactPhone', 'contactAddress', 'officeHours',
+          'helpdeskShort', 'contactDescription',
+          'departments', 'eventCategories', 'noticeCategories',
+          'requireUserApproval', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'portalName', 'campusName', 'campusSubtitle',
+          'contactEmail', 'contactPhone', 'contactAddress', 'officeHours',
+          'helpdeskShort', 'contactDescription',
+          'departments', 'eventCategories', 'noticeCategories',
+          'requireUserApproval', 'customRegistrationFields', 'hiddenBuiltinFields', 'updatedAt'
+        ]) &&
+        data.id == 'portal' &&
+        data.portalName is string && data.portalName.size() >= 2 && data.portalName.size() <= 80 &&
+        data.campusName is string && data.campusName.size() >= 2 && data.campusName.size() <= 120 &&
+        data.campusSubtitle is string && data.campusSubtitle.size() >= 2 && data.campusSubtitle.size() <= 120 &&
+        data.contactEmail is string && data.contactEmail.size() <= 190 &&
+        data.contactPhone is string && data.contactPhone.size() <= 40 &&
+        data.contactAddress is string && data.contactAddress.size() >= 4 && data.contactAddress.size() <= 240 &&
+        data.officeHours is string && data.officeHours.size() >= 3 && data.officeHours.size() <= 120 &&
+        data.helpdeskShort is string && data.helpdeskShort.size() >= 3 && data.helpdeskShort.size() <= 80 &&
+        data.contactDescription is string && data.contactDescription.size() >= 5 && data.contactDescription.size() <= 500 &&
+        data.departments is list && data.departments.size() >= 1 && data.departments.size() <= 30 &&
+        data.departments[0] is string &&
+        data.eventCategories is list && data.eventCategories.size() >= 1 && data.eventCategories.size() <= 20 &&
+        data.eventCategories[0] is string &&
+        data.noticeCategories is list && data.noticeCategories.size() >= 1 && data.noticeCategories.size() <= 20 &&
+        data.noticeCategories[0] is string &&
+        data.requireUserApproval is bool &&
+        (!('customRegistrationFields' in data) || (data.customRegistrationFields is list && data.customRegistrationFields.size() <= 20 && (data.customRegistrationFields.size() == 0 || data.customRegistrationFields[0] is map))) &&
+        (!('hiddenBuiltinFields' in data) || (data.hiddenBuiltinFields is list && data.hiddenBuiltinFields.size() <= 10 && (data.hiddenBuiltinFields.size() == 0 || data.hiddenBuiltinFields[0] is string))) &&
+        data.updatedAt is timestamp;
     }
 
     function isValidEvent(data) {
@@ -82,7 +146,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
-        data.category in ['Academic', 'Technical', 'Sports', 'Cultural', 'Career', 'Student Activities'] &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
         data.event_date is string && data.event_date.size() == 10 && data.event_date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
         data.event_time is string && data.event_time.size() == 5 && data.event_time.matches('^\\d{2}:\\d{2}$') &&
         data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 140 &&
@@ -105,7 +169,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'user_id', 'event_id', 'first_name', 'last_name',
           'email', 'phone', 'department', 'roll_number', 'semester',
-          'notes', 'status', 'registration_date', 'createdAt'
+          'participant_role', 'notes', 'custom_fields', 'status', 'registration_date', 'createdAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.user_id) &&
@@ -114,10 +178,12 @@ service cloud.firestore {
         data.last_name is string && data.last_name.size() >= 2 && data.last_name.size() <= 50 &&
         data.email is string && data.email.size() <= 190 &&
         data.phone is string && data.phone.size() >= 11 && data.phone.size() <= 20 && data.phone.matches('^(\\+92|0)3[0-9]{9}$') &&
-        data.department in ['IT', 'Law'] &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 60 &&
         data.roll_number is string && data.roll_number.size() >= 3 && data.roll_number.size() <= 30 && data.roll_number.matches('^[A-Za-z0-9\\-\\/]{3,30}$') &&
         data.semester is int && data.semester >= 1 && data.semester <= 8 &&
+        (!('participant_role' in data) || data.participant_role in ['Player', 'Supporter', 'Participant']) &&
         data.notes is string && data.notes.size() <= 255 &&
+        (!('custom_fields' in data) || (data.custom_fields is map && data.custom_fields.size() <= 20)) &&
         data.status in ['confirmed', 'cancel_requested', 'cancelled'] &&
         data.registration_date is string && data.registration_date.size() <= 40 &&
         data.createdAt is timestamp;
@@ -175,6 +241,55 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidUpdate(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'body', 'type', 'targetPage', 'created_at', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'body', 'type', 'targetPage', 'created_at', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 3 && data.body.size() <= 500 &&
+        data.type in ['event', 'notice', 'society', 'resource', 'announcement'] &&
+        data.targetPage is string && data.targetPage.size() >= 2 && data.targetPage.size() <= 40 &&
+        data.created_at is string && data.created_at.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSociety(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'department', 'advisor', 'president', 'schedule', 'description', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'department', 'advisor', 'president', 'schedule', 'description', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 60 &&
+        data.advisor is string && data.advisor.size() >= 2 && data.advisor.size() <= 100 &&
+        data.president is string && data.president.size() >= 2 && data.president.size() <= 100 &&
+        data.schedule is string && data.schedule.size() >= 2 && data.schedule.size() <= 120 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 800 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidResource(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'category', 'description', 'url', 'date', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'category', 'description', 'url', 'date', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 600 &&
+        data.url is string && data.url.size() <= 500 &&
+        data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Connection health check document (single doc get only, no list)
@@ -182,7 +297,25 @@ service cloud.firestore {
       allow get: if resource == null || resource.data.keys().size() >= 0;
     }
 
-    // Users (PII-isolated: owner or admin only)
+    // Portal Settings (Public read; Admin write)
+    match /settings/{settingId} {
+      allow get: if settingId == 'portal' && (resource == null || existing().id is string);
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+        settingId == 'portal' &&
+        isValidPortalSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        settingId == 'portal' &&
+        isValidPortalSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Users (PII-isolated: owner or admin only; admin controls accessStatus & role)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -192,8 +325,16 @@ service cloud.firestore {
         isOwner(userId) &&
         isValidUser(incoming()) &&
         incoming().uid == request.auth.uid &&
-        incoming().role == 'student' &&
-        incoming().createdAt == request.time;
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().role == 'student' &&
+            (
+              incoming().accessStatus == 'pending' ||
+              (incoming().accessStatus == 'approved' && !isApprovalRequiredByDefault())
+            )
+          )
+        );
 
       allow update: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -205,7 +346,11 @@ service cloud.firestore {
             isOwner(userId) &&
             incoming().role == existing().role &&
             incoming().email == existing().email &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['name'])
+            (
+              ('accessStatus' in existing() && incoming().accessStatus == existing().accessStatus) ||
+              (!('accessStatus' in existing()) && incoming().accessStatus == 'approved')
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phoneNumber', 'providerId', 'department', 'lastLoginAt', 'accessStatus'])
           )
         );
 
@@ -221,7 +366,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(adminId);
     }
 
-    // Events Catalog (Public read; Admin write; Atomic seat-counter update by registering student)
+    // Events Catalog (Public read; Admin write; Atomic seat-counter update by approved student)
     match /events/{eventId} {
       allow get: if isValidId(eventId) && (resource == null || existing().id is string);
       allow list: if request.query.limit == null || request.query.limit <= 500;
@@ -233,7 +378,7 @@ service cloud.firestore {
         incoming().registered_count == 0 &&
         incoming().createdAt == request.time;
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isApprovedUser() &&
         isValidId(eventId) &&
         isValidEvent(incoming()) &&
         incoming().id == existing().id &&
@@ -257,7 +402,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(eventId);
     }
 
-    // Student Registrations (PII-isolated; keyed by {eventId}__{userId})
+    // Student Registrations (PII-isolated; keyed by {eventId}__{userId}; requires approved login)
     match /registrations/{regId} {
       allow get: if isSignedIn() && isValidId(regId) && (
         isAdmin() ||
@@ -266,7 +411,7 @@ service cloud.firestore {
       );
       allow list: if isAdmin() || (isSignedIn() && existing().user_id == request.auth.uid);
 
-      allow create: if isVerifiedUser() &&
+      allow create: if isApprovedUser() &&
         isValidId(regId) &&
         isValidRegistration(incoming()) &&
         incoming().id == regId &&
@@ -278,7 +423,7 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/events/$(incoming().event_id)).data.registered_count ==
           get(/databases/$(database)/documents/events/$(incoming().event_id)).data.registered_count + 1;
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isApprovedUser() &&
         isValidId(regId) &&
         isValidRegistration(incoming()) &&
         incoming().id == existing().id &&
@@ -308,12 +453,12 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(regId);
     }
 
-    // Event Feedback (Public reviews; 1 per registered non-cancelled attendee)
+    // Event Feedback (Public reviews; 1 per registered non-cancelled approved attendee)
     match /feedback/{feedbackId} {
       allow get: if isValidId(feedbackId) && (resource == null || existing().id is string);
       allow list: if request.query.limit == null || request.query.limit <= 500;
 
-      allow create: if isVerifiedUser() &&
+      allow create: if isApprovedUser() &&
         isValidId(feedbackId) &&
         isValidFeedback(incoming()) &&
         incoming().id == feedbackId &&
@@ -352,12 +497,12 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(noticeId);
     }
 
-    // Contact Inquiries (PII-isolated: sender or admin only)
+    // Contact Inquiries (PII-isolated: approved sender or admin only)
     match /messages/{messageId} {
       allow get: if isSignedIn() && isValidId(messageId) && (isAdmin() || (resource != null && existing().sender_uid == request.auth.uid));
       allow list: if isAdmin() || (isSignedIn() && existing().sender_uid == request.auth.uid);
 
-      allow create: if isVerifiedUser() &&
+      allow create: if isApprovedUser() &&
         isValidId(messageId) &&
         isValidMessage(incoming()) &&
         incoming().id == messageId &&
@@ -374,6 +519,61 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['status']);
 
       allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    // Real-Time Campus Updates & Device Notifications (Public read; Admin create/delete)
+    match /updates/{updateId} {
+      allow get: if isValidId(updateId) && (resource == null || existing().id is string);
+      allow list: if request.query.limit == null || request.query.limit <= 100;
+
+      allow create: if isAdmin() &&
+        isValidId(updateId) &&
+        isValidUpdate(incoming()) &&
+        incoming().id == updateId &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(updateId);
+    }
+
+    // Student Societies & Clubs (Public read; Admin write)
+    match /societies/{societyId} {
+      allow get: if isValidId(societyId) && (resource == null || existing().id is string);
+      allow list: if request.query.limit == null || request.query.limit <= 200;
+
+      allow create: if isAdmin() &&
+        isValidId(societyId) &&
+        isValidSociety(incoming()) &&
+        incoming().id == societyId &&
+        incoming().createdAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(societyId) &&
+        isValidSociety(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isAdmin() && isValidId(societyId);
+    }
+
+    // Official Campus Resources, Timetables & Links (Public read; Admin write)
+    match /resources/{resourceId} {
+      allow get: if isValidId(resourceId) && (resource == null || existing().id is string);
+      allow list: if request.query.limit == null || request.query.limit <= 200;
+
+      allow create: if isAdmin() &&
+        isValidId(resourceId) &&
+        isValidResource(incoming()) &&
+        incoming().id == resourceId &&
+        incoming().createdAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(resourceId) &&
+        isValidResource(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isAdmin() && isValidId(resourceId);
     }
   }
 }

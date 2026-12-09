@@ -5,15 +5,15 @@ import { CampusCrest } from '../components/CampusCrest';
 import { EventImage } from '../components/EventImage';
 import { useAuth } from '../context/AuthContext';
 import type { AppPage } from '../context/AuthContext';
-import { EVENT_CATEGORIES } from '../types';
 import { fetchEventDetail } from '../services/campusFirestore';
-import type { CampusEvent, EventFeedbackItem } from '../types';
+import type { CampusEvent, EventFeedbackItem, PortalSettings } from '../types';
 import { formatDateDisplay, formatTimeDisplay, todayYmd } from '../utils/formatters';
 
 interface EventsPageProps {
   events: CampusEvent[];
   loading: boolean;
   flashMessage: string;
+  portalSettings: PortalSettings;
   onDismissFlash: () => void;
   onNavigate: (page: AppPage, eventId?: string) => void;
 }
@@ -24,6 +24,7 @@ export function EventsPage({
   events,
   loading,
   flashMessage,
+  portalSettings,
   onDismissFlash,
   onNavigate,
 }: EventsPageProps) {
@@ -92,7 +93,7 @@ export function EventsPage({
         <div className="flex flex-col-reverse items-start justify-between gap-4 border-b border-[#E5DEC9] pb-6 sm:flex-row sm:items-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-[#9A3412]">
-              University of the Punjab · Pothohar Campus
+              {portalSettings.campusName} · {portalSettings.campusSubtitle}
             </p>
             <h1 className="mt-1 font-serif text-4xl font-semibold text-[#1C1917]">Campus Events</h1>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#57534E]">
@@ -191,7 +192,12 @@ export function EventsPage({
           {/* Category Filter Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              {['All', ...EVENT_CATEGORIES].map((cat) => {
+              {[
+                'All',
+                ...Array.from(
+                  new Set([...portalSettings.eventCategories, ...events.map((ev) => ev.category)])
+                ),
+              ].map((cat) => {
                 const active = selectedCategory === cat;
                 return (
                   <button

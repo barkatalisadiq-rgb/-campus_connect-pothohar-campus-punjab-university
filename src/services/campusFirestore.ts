@@ -5,6 +5,8 @@ import {
   getDoc,
   getDocs,
   increment,
+  limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -14,17 +16,115 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  DEFAULT_DEPARTMENTS,
+  DEFAULT_NOTICE_CATEGORIES,
+  EVENT_CATEGORIES,
+  isSportsEventCategory,
+} from '../types';
 import type {
   AdminOverviewData,
+  BuiltinOptionalRegistrationField,
   CampusEvent,
   CampusNotice,
+  CampusResource,
+  CampusSociety,
+  CampusUpdate,
   ContactMessage,
   EventCategory,
   EventFeedbackItem,
+  ManagedUser,
+  ParticipantRole,
+  PortalSettings,
+  RegistrationFieldConfig,
   RegistrationStatus,
   StudentRegistration,
+  UserAccessStatus,
+  UserRole,
 } from '../types';
 import { todayYmd } from '../utils/formatters';
+
+export const DEFAULT_PORTAL_SETTINGS: PortalSettings = {
+  id: 'portal',
+  portalName: 'Campus Connect',
+  campusName: 'University of the Punjab',
+  campusSubtitle: 'Pothohar Campus · Gujar Khan',
+  contactEmail: 'barkatalisadiq@gmail.com',
+  contactPhone: '+92 51 3510000',
+  contactAddress: 'University of the Punjab, Pothohar Campus, GT Road, Gujar Khan',
+  officeHours: 'Monday – Friday · 08:30 AM – 04:30 PM',
+  helpdeskShort: 'Mon–Fri · 08:30–16:30',
+  contactDescription:
+    'Have a question about event eligibility, society bookings, or registration corrections? Send a note directly to the Student Affairs Coordinator.',
+  departments: [...DEFAULT_DEPARTMENTS],
+  eventCategories: [...EVENT_CATEGORIES],
+  noticeCategories: [...DEFAULT_NOTICE_CATEGORIES],
+  requireUserApproval: true,
+  customRegistrationFields: [],
+  hiddenBuiltinFields: [],
+};
+
+const VALID_BUILTIN_OPTIONAL: BuiltinOptionalRegistrationField[] = [
+  'email',
+  'department',
+  'semester',
+  'notes',
+];
+
+function sanitizeRegistrationFields(rawList: unknown): RegistrationFieldConfig[] {
+  if (!Array.isArray(rawList)) return [];
+  const seenIds = new Set<string>();
+  const cleaned: RegistrationFieldConfig[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<RegistrationFieldConfig>;
+    const rawLabel = typeof obj.label === 'string' ? obj.label.trim().slice(0, 60) : '';
+    if (rawLabel.length < 2) continue;
+    const rawId = typeof obj.id === 'string' ? obj.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) : '';
+    const id = rawId || `fld_${cleaned.length + 1}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const allowedTypes = new Set(['text', 'number', 'select', 'textarea', 'date']);
+    const type =
+      typeof obj.type === 'string' && allowedTypes.has(obj.type)
+        ? (obj.type as RegistrationFieldConfig['type'])
+        : 'text';
+    const width = obj.width === 'full' ? 'full' : 'half';
+    const placeholder =
+      typeof obj.placeholder === 'string' ? obj.placeholder.trim().slice(0, 100) : '';
+    const options = Array.isArray(obj.options)
+      ? obj.options
+          .map((o) => String(o || '').trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+
+    cleaned.push({
+      id,
+      label: rawLabel,
+      type,
+      width,
+      placeholder,
+      required: Boolean(obj.required),
+      options,
+    });
+    if (cleaned.length >= 20) break;
+  }
+  return cleaned;
+}
+
+function sanitizeHiddenBuiltinFields(rawList: unknown): BuiltinOptionalRegistrationField[] {
+  if (!Array.isArray(rawList)) return [];
+  const allowed = new Set<string>(VALID_BUILTIN_OPTIONAL);
+  const out: BuiltinOptionalRegistrationField[] = [];
+  for (const item of rawList) {
+    if (typeof item === 'string' && allowed.has(item) && !out.includes(item as BuiltinOptionalRegistrationField)) {
+      out.push(item as BuiltinOptionalRegistrationField);
+    }
+  }
+  return out;
+}
 
 interface RawEventDoc {
   id: string;
@@ -179,7 +279,7 @@ const SEED_EVENTS: Omit<RawEventDoc, 'registered_count'>[] = [
       'Introductory session and bilingual parliamentary debate auditions for incoming Fall & Spring semester students.',
     deadline: '2027-01-18',
     participant_limit: 50,
-    image: '',
+    image: '/src/assets/images/event_debate_trials_1796844384412.jpg',
     created_at: '2026-11-25T10:00:00.000Z',
   },
   {
@@ -207,7 +307,7 @@ const SEED_EVENTS: Omit<RawEventDoc, 'registered_count'>[] = [
       'Student volunteer plantation campaign, recycling awareness booths, and campus clean-up coordinated by the Civic Engagement Society.',
     deadline: '2027-02-01',
     participant_limit: 100,
-    image: '',
+    image: '/src/assets/images/event_green_campus_1796844384216.jpg',
     created_at: '2026-11-27T09:00:00.000Z',
   },
   {
@@ -374,6 +474,114 @@ const SEED_FEEDBACK: EventFeedbackItem[] = [
   },
 ];
 
+const SEED_SOCIETIES: CampusSociety[] = [
+  {
+    id: 'soc_computing_ai',
+    name: 'Pothohar Computing & AI Society',
+    department: 'IT',
+    advisor: 'Dr. Kamran Haider',
+    president: 'Zainab Farooq (BS IT)',
+    schedule: 'Wednesdays · 02:00 PM · IT Lab 1',
+    description:
+      'Student-led technical chapter organizing hackathons, competitive coding clinics, open-source sprints, and FYP architecture reviews.',
+  },
+  {
+    id: 'soc_law_moot',
+    name: 'Pothohar Law & Moot Court Society',
+    department: 'Law',
+    advisor: 'Adv. Salman Qureshi',
+    president: 'Usman Khalid (LLB Hons)',
+    schedule: 'Thursdays · 01:30 PM · Law Auditorium',
+    description:
+      'Conducts constitutional moots, appellate advocacy training, legal aid awareness clinics, and inter-university moot court delegations.',
+  },
+  {
+    id: 'soc_bazm_sukhan',
+    name: 'Bazm-e-Sukhan Literary & Debate Society',
+    department: 'Campus-Wide',
+    advisor: 'Prof. Nadia Rasheed',
+    president: 'Maham Tariq',
+    schedule: 'Tuesdays · 02:30 PM · Jinnah Hall',
+    description:
+      'Promotes bilingual parliamentary debates, Urdu & Pothohari poetry mushairas, essay competitions, and cultural exhibitions.',
+  },
+  {
+    id: 'soc_sports_green',
+    name: 'Green Campus & Sports Club',
+    department: 'Campus-Wide',
+    advisor: 'Directorate of Student Affairs',
+    president: 'Hamza Nawaz',
+    schedule: 'Fridays · 03:00 PM · Main Cricket Oval',
+    description:
+      'Coordinates inter-departmental cricket, badminton, table tennis leagues, plantation drives, and community volunteering.',
+  },
+];
+
+const SEED_RESOURCES: CampusResource[] = [
+  {
+    id: 'res_exam_datesheet',
+    title: 'Fall Semester Final Examination Datesheet & Guidelines',
+    category: 'Academic & Exams',
+    description:
+      'Official examination timetable, roll number slip instructions, and seating block plans for BS IT and LLB programs.',
+    url: '',
+    date: '2026-12-01',
+  },
+  {
+    id: 'res_transport_routes',
+    title: 'Rawalpindi – Gujar Khan Campus Shuttle Route Schedule',
+    category: 'Transport & Operations',
+    description:
+      'Morning and afternoon departure timings covering Saddar Terminal, Chaklala Scheme III, Rawat, and Gujar Khan Main Stop.',
+    url: '',
+    date: '2026-11-28',
+  },
+  {
+    id: 'res_library_portal',
+    title: 'PU Digital Library & HEC Research Database Access',
+    category: 'Library & Research',
+    description:
+      'Access campus reading room hours, IEEE/ACM journal portals, and PLD law digest terminals on the campus intranet.',
+    url: 'https://pu.edu.pk',
+    date: '2026-11-25',
+  },
+  {
+    id: 'res_student_handbook',
+    title: 'Student Code of Conduct & Event Participation Charter',
+    category: 'Student Affairs',
+    description:
+      'Official eligibility rules for Players and Supporters, society membership forms, and proctorial campus guidelines.',
+    url: '',
+    date: '2026-11-20',
+  },
+];
+
+export function resolveEventFallbackImage(category: EventCategory, title: string, id?: string): string {
+  if (id === 'evt_debate_trials_2027') return '/src/assets/images/event_debate_trials_1796844384412.jpg';
+  if (id === 'evt_civic_drive_2027') return '/src/assets/images/event_green_campus_1796844384216.jpg';
+  const lower = title.toLowerCase();
+  if (lower.includes('green') || lower.includes('plant') || lower.includes('civic')) {
+    return '/src/assets/images/event_green_campus_1796844384216.jpg';
+  }
+  if (lower.includes('debate') || lower.includes('orientation') || lower.includes('societies')) {
+    return '/src/assets/images/event_debate_trials_1796844384412.jpg';
+  }
+  switch (category) {
+    case 'Technical':
+      return '/src/assets/images/event_tech_symposium_1796154649936.jpg';
+    case 'Academic':
+      return '/src/assets/images/event_law_moot_1796154649233.jpg';
+    case 'Sports':
+      return '/src/assets/images/event_sports_cricket_1796154650018.jpg';
+    case 'Cultural':
+      return '/src/assets/images/event_cultural_gala_1796154648459.jpg';
+    case 'Career':
+      return '/src/assets/images/event_career_summit_1796154648907.jpg';
+    default:
+      return '/src/assets/images/event_debate_trials_1796844384412.jpg';
+  }
+}
+
 function formatFirebaseErrorMessage(err: unknown): string {
   if (err instanceof Error) {
     try {
@@ -389,16 +597,173 @@ function formatFirebaseErrorMessage(err: unknown): string {
 
 export { formatFirebaseErrorMessage };
 
+function cleanUniqueList(items: string[], fallback: string[], maxCount: number): string[] {
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const raw of items) {
+    const val = raw.trim().slice(0, 60);
+    if (val.length >= 2 && !seen.has(val.toLowerCase())) {
+      seen.add(val.toLowerCase());
+      cleaned.push(val);
+    }
+    if (cleaned.length >= maxCount) break;
+  }
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+export async function fetchPortalSettings(): Promise<PortalSettings> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'portal'));
+    if (!snap.exists()) {
+      return DEFAULT_PORTAL_SETTINGS;
+    }
+    const raw = snap.data() as Partial<PortalSettings>;
+    return {
+      id: 'portal',
+      portalName: raw.portalName || DEFAULT_PORTAL_SETTINGS.portalName,
+      campusName: raw.campusName || DEFAULT_PORTAL_SETTINGS.campusName,
+      campusSubtitle: raw.campusSubtitle || DEFAULT_PORTAL_SETTINGS.campusSubtitle,
+      contactEmail: raw.contactEmail ?? DEFAULT_PORTAL_SETTINGS.contactEmail,
+      contactPhone: raw.contactPhone ?? DEFAULT_PORTAL_SETTINGS.contactPhone,
+      contactAddress: raw.contactAddress || DEFAULT_PORTAL_SETTINGS.contactAddress,
+      officeHours: raw.officeHours || DEFAULT_PORTAL_SETTINGS.officeHours,
+      helpdeskShort: raw.helpdeskShort || DEFAULT_PORTAL_SETTINGS.helpdeskShort,
+      contactDescription: raw.contactDescription || DEFAULT_PORTAL_SETTINGS.contactDescription,
+      departments:
+        Array.isArray(raw.departments) && raw.departments.length > 0
+          ? raw.departments
+          : DEFAULT_PORTAL_SETTINGS.departments,
+      eventCategories:
+        Array.isArray(raw.eventCategories) && raw.eventCategories.length > 0
+          ? raw.eventCategories
+          : DEFAULT_PORTAL_SETTINGS.eventCategories,
+      noticeCategories:
+        Array.isArray(raw.noticeCategories) && raw.noticeCategories.length > 0
+          ? raw.noticeCategories
+          : DEFAULT_PORTAL_SETTINGS.noticeCategories,
+      requireUserApproval:
+        typeof raw.requireUserApproval === 'boolean'
+          ? raw.requireUserApproval
+          : DEFAULT_PORTAL_SETTINGS.requireUserApproval,
+      customRegistrationFields: sanitizeRegistrationFields(raw.customRegistrationFields),
+      hiddenBuiltinFields: sanitizeHiddenBuiltinFields(raw.hiddenBuiltinFields),
+    };
+  } catch {
+    return DEFAULT_PORTAL_SETTINGS;
+  }
+}
+
+export async function savePortalSettings(
+  payload: Omit<PortalSettings, 'id'>
+): Promise<PortalSettings> {
+  const sanitized: PortalSettings = {
+    id: 'portal',
+    portalName: (payload.portalName.trim() || DEFAULT_PORTAL_SETTINGS.portalName).slice(0, 80),
+    campusName: (payload.campusName.trim() || DEFAULT_PORTAL_SETTINGS.campusName).slice(0, 120),
+    campusSubtitle: (
+      payload.campusSubtitle.trim() || DEFAULT_PORTAL_SETTINGS.campusSubtitle
+    ).slice(0, 120),
+    contactEmail: payload.contactEmail.trim().slice(0, 190),
+    contactPhone: payload.contactPhone.trim().slice(0, 40),
+    contactAddress: (
+      payload.contactAddress.trim() || DEFAULT_PORTAL_SETTINGS.contactAddress
+    ).slice(0, 240),
+    officeHours: (payload.officeHours.trim() || DEFAULT_PORTAL_SETTINGS.officeHours).slice(0, 120),
+    helpdeskShort: (payload.helpdeskShort.trim() || DEFAULT_PORTAL_SETTINGS.helpdeskShort).slice(
+      0,
+      80
+    ),
+    contactDescription: (
+      payload.contactDescription.trim() || DEFAULT_PORTAL_SETTINGS.contactDescription
+    ).slice(0, 500),
+    departments: cleanUniqueList(payload.departments, DEFAULT_DEPARTMENTS, 30),
+    eventCategories: cleanUniqueList(payload.eventCategories, EVENT_CATEGORIES, 20),
+    noticeCategories: cleanUniqueList(payload.noticeCategories, DEFAULT_NOTICE_CATEGORIES, 20),
+    requireUserApproval: Boolean(payload.requireUserApproval),
+    customRegistrationFields: sanitizeRegistrationFields(payload.customRegistrationFields),
+    hiddenBuiltinFields: sanitizeHiddenBuiltinFields(payload.hiddenBuiltinFields),
+  };
+
+  try {
+    await setDoc(doc(db, 'settings', 'portal'), {
+      ...sanitized,
+      updatedAt: serverTimestamp(),
+    });
+    return sanitized;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'settings/portal');
+  }
+}
+
+export async function patchMissingEventImages(): Promise<number> {
+  try {
+    const snap = await getDocs(query(collection(db, 'events'), limit(500)));
+    const batch = writeBatch(db);
+    let patched = 0;
+
+    for (const d of snap.docs) {
+      const ev = d.data() as RawEventDoc;
+      if (!ev.image || ev.image.trim() === '') {
+        const replacement = resolveEventFallbackImage(ev.category, ev.title, ev.id);
+        batch.update(d.ref, { image: replacement });
+        patched += 1;
+      }
+    }
+
+    if (patched > 0) {
+      await batch.commit();
+    }
+    return patched;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'events');
+  }
+}
+
 export async function seedSampleCampusData(onlyWhenSparse = false): Promise<boolean> {
   try {
-    const [existingEventsSnap, existingNoticesSnap, existingFeedbackSnap] = await Promise.all([
+    const [
+      existingEventsSnap,
+      existingNoticesSnap,
+      existingFeedbackSnap,
+      existingSocietiesSnap,
+      existingResourcesSnap,
+      settingsSnap,
+    ] = await Promise.all([
       getDocs(collection(db, 'events')),
       getDocs(collection(db, 'notices')),
       getDocs(collection(db, 'feedback')),
+      getDocs(collection(db, 'societies')),
+      getDocs(collection(db, 'resources')),
+      getDoc(doc(db, 'settings', 'portal')),
     ]);
 
+    if (!settingsSnap.exists()) {
+      await setDoc(doc(db, 'settings', 'portal'), {
+        ...DEFAULT_PORTAL_SETTINGS,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Ensure any events missing cover images get patched
+    await patchMissingEventImages().catch(() => 0);
+
+    // Seed societies & resources when empty
+    const missingSocieties = existingSocietiesSnap.empty ? SEED_SOCIETIES : [];
+    const missingResources = existingResourcesSnap.empty ? SEED_RESOURCES : [];
+
+    if (missingSocieties.length > 0 || missingResources.length > 0) {
+      const lifeBatch = writeBatch(db);
+      for (const s of missingSocieties) {
+        lifeBatch.set(doc(db, 'societies', s.id), { ...s, createdAt: serverTimestamp() });
+      }
+      for (const r of missingResources) {
+        lifeBatch.set(doc(db, 'resources', r.id), { ...r, createdAt: serverTimestamp() });
+      }
+      await lifeBatch.commit();
+    }
+
     if (onlyWhenSparse && existingEventsSnap.size >= 3 && !existingNoticesSnap.empty) {
-      return false;
+      return missingSocieties.length > 0 || missingResources.length > 0;
     }
 
     const existingEventIds = new Set(existingEventsSnap.docs.map((d) => d.id));
@@ -410,7 +775,7 @@ export async function seedSampleCampusData(onlyWhenSparse = false): Promise<bool
     const missingFeedback = SEED_FEEDBACK.filter((fb) => !existingFeedbackIds.has(fb.id));
 
     if (missingEvents.length === 0 && missingNotices.length === 0 && missingFeedback.length === 0) {
-      return false;
+      return missingSocieties.length > 0 || missingResources.length > 0;
     }
 
     if (missingEvents.length > 0 || missingNotices.length > 0) {
@@ -458,14 +823,16 @@ export async function fetchEvents(currentUserId: string | null): Promise<CampusE
   let userRegs: StudentRegistration[] = [];
 
   try {
-    const evSnap = await getDocs(query(collection(db, 'events'), orderBy('event_date', 'asc')));
+    const evSnap = await getDocs(
+      query(collection(db, 'events'), orderBy('event_date', 'asc'), limit(500))
+    );
     rawEvents = evSnap.docs.map((d) => d.data() as RawEventDoc);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'events');
   }
 
   try {
-    const fbSnap = await getDocs(collection(db, 'feedback'));
+    const fbSnap = await getDocs(query(collection(db, 'feedback'), limit(500)));
     allFeedback = fbSnap.docs.map((d) => d.data() as EventFeedbackItem);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'feedback');
@@ -576,10 +943,12 @@ export async function createRegistration(
     last_name: string;
     email: string;
     phone: string;
-    department: 'IT' | 'Law';
+    department: string;
     roll_number: string;
     semester: number;
+    participant_role?: ParticipantRole;
     notes: string;
+    custom_fields?: Record<string, string>;
   }
 ): Promise<void> {
   const regId = `${payload.event_id}__${userId}`;
@@ -617,6 +986,26 @@ export async function createRegistration(
     handleFirestoreError(err, OperationType.GET, `registrations/${regId}`);
   }
 
+  const cleanDept = payload.department.trim().slice(0, 60);
+  const isSports = isSportsEventCategory(ev.category);
+  const safeRole: ParticipantRole = isSports
+    ? payload.participant_role === 'Supporter'
+      ? 'Supporter'
+      : 'Player'
+    : 'Participant';
+
+  const cleanCustomFields: Record<string, string> = {};
+  if (payload.custom_fields && typeof payload.custom_fields === 'object') {
+    for (const [k, v] of Object.entries(payload.custom_fields)) {
+      const cleanKey = k.trim().slice(0, 60);
+      const cleanVal = String(v ?? '').trim().slice(0, 300);
+      if (cleanKey && cleanVal) {
+        cleanCustomFields[cleanKey] = cleanVal;
+      }
+      if (Object.keys(cleanCustomFields).length >= 20) break;
+    }
+  }
+
   try {
     const batch = writeBatch(db);
     if (isReRegistration) {
@@ -625,10 +1014,12 @@ export async function createRegistration(
         last_name: payload.last_name.trim().slice(0, 50),
         email: payload.email.trim().slice(0, 190),
         phone: payload.phone.trim().slice(0, 20),
-        department: payload.department,
+        department: cleanDept,
         roll_number: payload.roll_number.trim().slice(0, 30),
         semester: Number(payload.semester),
+        participant_role: safeRole,
         notes: payload.notes.trim().slice(0, 255),
+        custom_fields: cleanCustomFields,
         status: 'confirmed',
       });
     } else {
@@ -640,10 +1031,12 @@ export async function createRegistration(
         last_name: payload.last_name.trim().slice(0, 50),
         email: payload.email.trim().slice(0, 190),
         phone: payload.phone.trim().slice(0, 20),
-        department: payload.department,
+        department: cleanDept,
         roll_number: payload.roll_number.trim().slice(0, 30),
         semester: Number(payload.semester),
+        participant_role: safeRole,
         notes: payload.notes.trim().slice(0, 255),
+        custom_fields: cleanCustomFields,
         status: 'confirmed',
         registration_date: new Date().toISOString(),
         createdAt: serverTimestamp(),
@@ -673,7 +1066,7 @@ export async function fetchMyRegistrations(userId: string): Promise<StudentRegis
   }
 
   try {
-    const evSnap = await getDocs(collection(db, 'events'));
+    const evSnap = await getDocs(query(collection(db, 'events'), limit(500)));
     events = evSnap.docs.map((d) => d.data() as RawEventDoc);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'events');
@@ -750,7 +1143,7 @@ export async function submitFeedback(
 
 export async function fetchNotices(): Promise<CampusNotice[]> {
   try {
-    const snap = await getDocs(collection(db, 'notices'));
+    const snap = await getDocs(query(collection(db, 'notices'), limit(500)));
     return snap.docs
       .map((d) => d.data() as CampusNotice)
       .sort((a, b) => {
@@ -786,10 +1179,75 @@ export async function sendContactMessage(
 
 // --- ADMIN OPERATIONS ---
 
+export async function fetchAllUsers(): Promise<ManagedUser[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'users'), limit(500)));
+    const statusPriority: Record<UserAccessStatus, number> = {
+      pending: 0,
+      blocked: 1,
+      approved: 2,
+    };
+
+    return snap.docs
+      .map((d) => {
+        const raw = d.data() as Partial<ManagedUser> & { uid?: string };
+        return {
+          uid: raw.uid || d.id,
+          name: raw.name || 'Campus Member',
+          email: raw.email || '',
+          phoneNumber: raw.phoneNumber || '',
+          department: raw.department || '',
+          providerId: raw.providerId || 'password',
+          role: raw.role === 'admin' ? ('admin' as UserRole) : ('student' as UserRole),
+          accessStatus:
+            raw.accessStatus === 'pending' ||
+            raw.accessStatus === 'approved' ||
+            raw.accessStatus === 'blocked'
+              ? raw.accessStatus
+              : ('approved' as UserAccessStatus),
+          lastLoginAt: raw.lastLoginAt || '',
+          createdAt: raw.createdAt,
+        };
+      })
+      .sort((a, b) => {
+        const diff = statusPriority[a.accessStatus] - statusPriority[b.accessStatus];
+        if (diff !== 0) return diff;
+        return (b.lastLoginAt || '').localeCompare(a.lastLoginAt || '');
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users');
+  }
+}
+
+export async function updateUserAccessStatus(
+  targetUser: ManagedUser,
+  accessStatus: UserAccessStatus
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'users', targetUser.uid), {
+      accessStatus,
+      phoneNumber: targetUser.phoneNumber || '',
+      providerId: targetUser.providerId || 'password',
+      lastLoginAt: targetUser.lastLoginAt || new Date().toISOString(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+export async function deleteUserRecord(uid: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'users', uid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
+  }
+}
+
 export async function fetchAdminOverview(events: CampusEvent[]): Promise<AdminOverviewData> {
   let registrations: StudentRegistration[] = [];
   let feedback: EventFeedbackItem[] = [];
   let messages: ContactMessage[] = [];
+  let users: ManagedUser[] = [];
 
   try {
     const regSnap = await getDocs(collection(db, 'registrations'));
@@ -812,23 +1270,40 @@ export async function fetchAdminOverview(events: CampusEvent[]): Promise<AdminOv
     handleFirestoreError(err, OperationType.LIST, 'messages');
   }
 
+  users = await fetchAllUsers();
+
   const today = todayYmd();
   const activeRegs = registrations.filter((r) => r.status !== 'cancelled');
   const pendingCancellations = registrations.filter((r) => r.status === 'cancel_requested');
+  const eventMap = new Map(events.map((e) => [e.id, e]));
+
+  const sportsActiveRegs = activeRegs.filter((r) =>
+    isSportsEventCategory(eventMap.get(r.event_id)?.category)
+  );
+  const playerCount = sportsActiveRegs.filter(
+    (r) => (r.participant_role || 'Player') === 'Player'
+  ).length;
+  const supporterCount = sportsActiveRegs.filter((r) => r.participant_role === 'Supporter').length;
   const avgRating =
     feedback.length > 0
       ? Number((feedback.reduce((s, f) => s + f.rating, 0) / feedback.length).toFixed(1))
       : null;
 
-  const eventMap = new Map(events.map((e) => [e.id, e]));
-
   const enrichedRegs = registrations
     .map((r) => {
       const ev = eventMap.get(r.event_id);
+      const isSports = isSportsEventCategory(ev?.category);
+      const resolvedRole: ParticipantRole = isSports
+        ? r.participant_role === 'Supporter'
+          ? 'Supporter'
+          : 'Player'
+        : 'Participant';
       return {
         ...r,
+        participant_role: resolvedRole,
         event_title: ev ? ev.title : 'Removed Event',
         event_date: ev ? ev.event_date : '',
+        event_category: ev ? ev.category : 'General',
       };
     })
     .sort((a, b) => b.registration_date.localeCompare(a.registration_date));
@@ -851,13 +1326,19 @@ export async function fetchAdminOverview(events: CampusEvent[]): Promise<AdminOv
       upcomingEvents: events.filter((e) => e.event_date >= today).length,
       activeRegistrations: activeRegs.length,
       pendingCancellations: pendingCancellations.length,
+      playerCount,
+      supporterCount,
       totalFeedback: feedback.length,
       avgRating,
       unreadMessages: messages.filter((m) => m.status === 'unread').length,
+      totalUsers: users.length,
+      pendingUsers: users.filter((u) => u.accessStatus === 'pending').length,
+      blockedUsers: users.filter((u) => u.accessStatus === 'blocked').length,
     },
     registrations: enrichedRegs,
     feedback: enrichedFeedback,
     messages: sortedMessages,
+    users,
   };
 }
 
@@ -877,19 +1358,24 @@ export async function saveAdminEvent(
 ): Promise<string> {
   const safeTime = payload.event_time.trim().slice(0, 5);
   const safeLimit = Math.max(1, Math.min(2000, Math.round(Number(payload.participant_limit) || 50)));
+  const cleanCategory = payload.category.trim().slice(0, 60) || 'Academic';
+  const cleanTitle = payload.title.trim().slice(0, 140);
+  const resolvedImg =
+    payload.image.trim().slice(0, 500) ||
+    resolveEventFallbackImage(cleanCategory, cleanTitle, eventId || undefined);
 
   if (eventId) {
     try {
       await updateDoc(doc(db, 'events', eventId), {
-        title: payload.title.trim().slice(0, 140),
-        category: payload.category,
+        title: cleanTitle,
+        category: cleanCategory,
         event_date: payload.event_date,
         event_time: safeTime,
         venue: payload.venue.trim().slice(0, 140),
         description: payload.description.trim().slice(0, 1500),
         deadline: payload.deadline,
         participant_limit: safeLimit,
-        image: payload.image.trim().slice(0, 500),
+        image: resolvedImg,
       });
       return 'Event updated.';
     } catch (err) {
@@ -900,8 +1386,8 @@ export async function saveAdminEvent(
     try {
       await setDoc(doc(db, 'events', newId), {
         id: newId,
-        title: payload.title.trim().slice(0, 140),
-        category: payload.category,
+        title: cleanTitle,
+        category: cleanCategory,
         event_date: payload.event_date,
         event_time: safeTime,
         venue: payload.venue.trim().slice(0, 140),
@@ -909,11 +1395,17 @@ export async function saveAdminEvent(
         deadline: payload.deadline,
         participant_limit: safeLimit,
         registered_count: 0,
-        image: payload.image.trim().slice(0, 500),
+        image: resolvedImg,
         created_at: new Date().toISOString(),
         createdAt: serverTimestamp(),
       });
-      return 'Event published.';
+      await publishCampusUpdate({
+        title: `New Event: ${cleanTitle}`,
+        body: `${cleanCategory} · ${payload.event_date} at ${payload.venue.trim()}`,
+        type: 'event',
+        targetPage: 'events',
+      }).catch(() => undefined);
+      return 'Event published & notification pushed to signed-in users.';
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `events/${newId}`);
     }
@@ -971,6 +1463,60 @@ export async function decideCancellation(
   }
 }
 
+export async function cancelAdminRegistration(
+  regId: string,
+  eventId: string,
+  currentStatus: RegistrationStatus
+): Promise<string> {
+  if (currentStatus === 'cancelled') {
+    return 'This registration is already cancelled.';
+  }
+  await decideCancellation(regId, eventId, currentStatus, 'approve');
+  return 'Student seat cancelled and capacity released.';
+}
+
+export async function restoreAdminRegistration(
+  regId: string,
+  eventId: string,
+  currentStatus: RegistrationStatus
+): Promise<string> {
+  if (currentStatus === 'confirmed') {
+    return 'Registration is already confirmed.';
+  }
+  if (currentStatus === 'cancelled') {
+    const evSnap = await getDoc(doc(db, 'events', eventId));
+    if (evSnap.exists()) {
+      const evData = evSnap.data() as RawEventDoc;
+      if (Number(evData.registered_count || 0) >= Number(evData.participant_limit || 0)) {
+        throw new Error('Cannot restore seat because this event is already at full capacity.');
+      }
+    }
+  }
+  await decideCancellation(regId, eventId, currentStatus, 'reject');
+  return 'Student seat restored and pass confirmed.';
+}
+
+export async function deleteAdminFeedback(feedbackId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'feedback', feedbackId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `feedback/${feedbackId}`);
+  }
+}
+
+export async function updateAdminRegistrationRole(
+  regId: string,
+  participantRole: ParticipantRole
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'registrations', regId), {
+      participant_role: participantRole,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `registrations/${regId}`);
+  }
+}
+
 export async function createAdminNotice(payload: {
   title: string;
   category: string;
@@ -979,10 +1525,11 @@ export async function createAdminNotice(payload: {
   pinned: boolean;
 }): Promise<void> {
   const id = `ntc_${crypto.randomUUID().replace(/-/g, '')}`;
+  const cleanTitle = payload.title.trim().slice(0, 140);
   try {
     await setDoc(doc(db, 'notices', id), {
       id,
-      title: payload.title.trim().slice(0, 140),
+      title: cleanTitle,
       category: payload.category.trim().slice(0, 60),
       date: todayYmd(),
       summary: payload.summary.trim().slice(0, 1200),
@@ -990,8 +1537,37 @@ export async function createAdminNotice(payload: {
       pinned: Boolean(payload.pinned),
       createdAt: serverTimestamp(),
     });
+    await publishCampusUpdate({
+      title: `Notice: ${cleanTitle}`,
+      body: payload.summary.trim().slice(0, 180),
+      type: 'notice',
+      targetPage: 'notices',
+    }).catch(() => undefined);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `notices/${id}`);
+  }
+}
+
+export async function updateAdminNotice(
+  id: string,
+  payload: {
+    title: string;
+    category: string;
+    author: string;
+    summary: string;
+    pinned: boolean;
+  }
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'notices', id), {
+      title: payload.title.trim().slice(0, 140),
+      category: payload.category.trim().slice(0, 60),
+      summary: payload.summary.trim().slice(0, 1200),
+      author: (payload.author.trim() || 'Campus Administration').slice(0, 120),
+      pinned: Boolean(payload.pinned),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `notices/${id}`);
   }
 }
 
@@ -1019,5 +1595,222 @@ export async function deleteAdminMessage(id: string): Promise<void> {
     await deleteDoc(doc(db, 'messages', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `messages/${id}`);
+  }
+}
+
+// --- CO-ADMIN ROLE MANAGEMENT (ZERO FIREBASE CONSOLE NEEDED) ---
+
+export async function grantAdminAccess(targetUser: ManagedUser, actorUid: string): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'admins', targetUser.uid), {
+      uid: targetUser.uid,
+      email: targetUser.email.trim().slice(0, 190),
+      name: targetUser.name.trim().slice(0, 100),
+      addedBy: actorUid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', targetUser.uid), {
+      role: 'admin',
+      accessStatus: 'approved',
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `admins/${targetUser.uid}`);
+  }
+}
+
+export async function revokeAdminAccess(targetUser: ManagedUser): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'admins', targetUser.uid));
+    batch.update(doc(db, 'users', targetUser.uid), {
+      role: 'student',
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `admins/${targetUser.uid}`);
+  }
+}
+
+// --- REAL-TIME WEBSITE UPDATES & DEVICE NOTIFICATIONS ---
+
+export async function publishCampusUpdate(payload: {
+  title: string;
+  body: string;
+  type: CampusUpdate['type'];
+  targetPage: string;
+}): Promise<CampusUpdate> {
+  const id = `upd_${crypto.randomUUID().replace(/-/g, '')}`;
+  const created_at = new Date().toISOString();
+  const docData: CampusUpdate = {
+    id,
+    title: payload.title.trim().slice(0, 140),
+    body: payload.body.trim().slice(0, 500),
+    type: payload.type,
+    targetPage: payload.targetPage.trim().slice(0, 40) || 'events',
+    created_at,
+  };
+  try {
+    await setDoc(doc(db, 'updates', id), {
+      ...docData,
+      createdAt: serverTimestamp(),
+    });
+    return docData;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `updates/${id}`);
+  }
+}
+
+export function subscribeCampusUpdates(
+  onUpdates: (items: CampusUpdate[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(collection(db, 'updates'), orderBy('createdAt', 'desc'), limit(15));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => d.data() as CampusUpdate);
+      onUpdates(items);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export async function deleteCampusUpdate(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'updates', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `updates/${id}`);
+  }
+}
+
+// --- STUDENT SOCIETIES & OFFICIAL RESOURCES (ADMIN-MANAGED) ---
+
+export async function fetchSocieties(): Promise<CampusSociety[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'societies'), limit(200)));
+    return snap.docs
+      .map((d) => d.data() as CampusSociety)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'societies');
+  }
+}
+
+export async function saveCampusSociety(
+  societyId: string | null,
+  payload: Omit<CampusSociety, 'id'>
+): Promise<string> {
+  const cleanName = payload.name.trim().slice(0, 120);
+  if (societyId) {
+    try {
+      await updateDoc(doc(db, 'societies', societyId), {
+        name: cleanName,
+        department: payload.department.trim().slice(0, 60),
+        advisor: payload.advisor.trim().slice(0, 100),
+        president: payload.president.trim().slice(0, 100),
+        schedule: payload.schedule.trim().slice(0, 120),
+        description: payload.description.trim().slice(0, 800),
+      });
+      return 'Society updated.';
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `societies/${societyId}`);
+    }
+  } else {
+    const id = `soc_${crypto.randomUUID().replace(/-/g, '')}`;
+    try {
+      await setDoc(doc(db, 'societies', id), {
+        id,
+        name: cleanName,
+        department: payload.department.trim().slice(0, 60),
+        advisor: payload.advisor.trim().slice(0, 100),
+        president: payload.president.trim().slice(0, 100),
+        schedule: payload.schedule.trim().slice(0, 120),
+        description: payload.description.trim().slice(0, 800),
+        createdAt: serverTimestamp(),
+      });
+      await publishCampusUpdate({
+        title: `New Campus Society: ${cleanName}`,
+        body: `${payload.department.trim()} · Meets ${payload.schedule.trim()}`,
+        type: 'society',
+        targetPage: 'campus-life',
+      }).catch(() => undefined);
+      return 'Society published.';
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `societies/${id}`);
+    }
+  }
+}
+
+export async function deleteCampusSociety(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'societies', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `societies/${id}`);
+  }
+}
+
+export async function fetchResources(): Promise<CampusResource[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'resources'), limit(200)));
+    return snap.docs
+      .map((d) => d.data() as CampusResource)
+      .sort((a, b) => b.date.localeCompare(a.date));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'resources');
+  }
+}
+
+export async function saveCampusResource(
+  resourceId: string | null,
+  payload: Omit<CampusResource, 'id'>
+): Promise<string> {
+  const cleanTitle = payload.title.trim().slice(0, 140);
+  if (resourceId) {
+    try {
+      await updateDoc(doc(db, 'resources', resourceId), {
+        title: cleanTitle,
+        category: payload.category.trim().slice(0, 60),
+        description: payload.description.trim().slice(0, 600),
+        url: payload.url.trim().slice(0, 500),
+        date: payload.date || todayYmd(),
+      });
+      return 'Resource updated.';
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `resources/${resourceId}`);
+    }
+  } else {
+    const id = `res_${crypto.randomUUID().replace(/-/g, '')}`;
+    try {
+      await setDoc(doc(db, 'resources', id), {
+        id,
+        title: cleanTitle,
+        category: payload.category.trim().slice(0, 60),
+        description: payload.description.trim().slice(0, 600),
+        url: payload.url.trim().slice(0, 500),
+        date: payload.date || todayYmd(),
+        createdAt: serverTimestamp(),
+      });
+      await publishCampusUpdate({
+        title: `New Resource: ${cleanTitle}`,
+        body: payload.description.trim().slice(0, 180),
+        type: 'resource',
+        targetPage: 'campus-life',
+      }).catch(() => undefined);
+      return 'Resource published.';
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `resources/${id}`);
+    }
+  }
+}
+
+export async function deleteCampusResource(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'resources', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `resources/${id}`);
   }
 }

@@ -28,14 +28,39 @@ function CategoryGlyph({ category }: { category: EventCategory }) {
   }
 }
 
+function resolveFallbackImage(category: EventCategory, title: string): string {
+  const lower = title.toLowerCase();
+  if (lower.includes('green') || lower.includes('plant') || lower.includes('civic')) {
+    return '/src/assets/images/event_green_campus_1796844384216.jpg';
+  }
+  if (lower.includes('debate') || lower.includes('orientation') || lower.includes('societies')) {
+    return '/src/assets/images/event_debate_trials_1796844384412.jpg';
+  }
+  switch (category) {
+    case 'Technical':
+      return '/src/assets/images/event_tech_symposium_1796154649936.jpg';
+    case 'Academic':
+      return '/src/assets/images/event_law_moot_1796154649233.jpg';
+    case 'Sports':
+      return '/src/assets/images/event_sports_cricket_1796154650018.jpg';
+    case 'Cultural':
+      return '/src/assets/images/event_cultural_gala_1796154648459.jpg';
+    case 'Career':
+      return '/src/assets/images/event_career_summit_1796154648907.jpg';
+    default:
+      return '/src/assets/images/event_debate_trials_1796844384412.jpg';
+  }
+}
+
 export function EventImage({ src, alt, category, title, className = 'h-52 w-full' }: EventImageProps) {
   const [failed, setFailed] = useState(false);
+  const resolvedSrc = (src || '').trim() || resolveFallbackImage(category, title);
 
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+  }, [resolvedSrc]);
 
-  if (!src || failed) {
+  if (failed) {
     return (
       <div
         className={`relative flex flex-col justify-between overflow-hidden border-b border-[#E5DEC9] bg-gradient-to-br from-[#F3EFE6] via-[#FAF7F0] to-[#EDE6D8] p-6 ${className}`}
@@ -61,7 +86,7 @@ export function EventImage({ src, alt, category, title, className = 'h-52 w-full
   return (
     <div className={`relative overflow-hidden border-b border-[#E5DEC9] bg-[#F3EFE6] ${className}`}>
       <img
-        src={src}
+        src={resolvedSrc}
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}

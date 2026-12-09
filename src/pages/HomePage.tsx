@@ -5,24 +5,30 @@ import { CampusCrest } from '../components/CampusCrest';
 import { EventImage } from '../components/EventImage';
 import { useAuth } from '../context/AuthContext';
 import type { AppPage } from '../context/AuthContext';
-import type { CampusEvent, CampusNotice } from '../types';
+import type { CampusEvent, CampusNotice, PortalSettings } from '../types';
 import { formatDateDisplay, formatTimeDisplay, todayYmd } from '../utils/formatters';
 
 interface HomePageProps {
   events: CampusEvent[];
   notices: CampusNotice[];
+  portalSettings: PortalSettings;
   onNavigate: (page: AppPage, eventId?: string) => void;
 }
 
 const EASE_EDITORIAL = [0.16, 1, 0.3, 1] as const;
 
-export function HomePage({ events, notices, onNavigate }: HomePageProps) {
+export function HomePage({ events, notices, portalSettings, onNavigate }: HomePageProps) {
   const { user } = useAuth();
   const today = todayYmd();
   const upcomingEvents = events.filter((e) => e.event_date >= today);
   const featuredEvents = upcomingEvents.slice(0, 3);
   const pinnedNotices = notices.slice(0, 3);
   const nextDeadlineEvent = upcomingEvents.find((e) => e.deadline >= today);
+
+  const deptLabel =
+    portalSettings.departments.length <= 3
+      ? `${portalSettings.departments.join(' & ')} Departments`
+      : `${portalSettings.departments.slice(0, 2).join(', ')} +${portalSettings.departments.length - 2} More`;
 
   return (
     <main>
@@ -45,10 +51,10 @@ export function HomePage({ events, notices, onNavigate }: HomePageProps) {
                 </motion.div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-widest text-[#9A3412]">
-                    University of the Punjab
+                    {portalSettings.campusName}
                   </p>
                   <p className="text-sm font-medium text-[#57534E]">
-                    Pothohar Campus · Gujar Khan
+                    {portalSettings.campusSubtitle}
                   </p>
                 </div>
               </div>
@@ -58,19 +64,19 @@ export function HomePage({ events, notices, onNavigate }: HomePageProps) {
               </h1>
 
               <p className="mt-5 max-w-xl text-base leading-relaxed text-[#44403C]">
-                Discover upcoming academic colloquiums, IT hackathons, moot court rounds, and
-                cultural gatherings at Pothohar Campus. Reserve your seat with your university roll
-                number and manage every registration cleanly.
+                Discover upcoming academic colloquiums, department hackathons, moot court rounds, and
+                cultural gatherings at {portalSettings.campusSubtitle}. Reserve your seat with your
+                university roll number and manage every registration cleanly.
               </p>
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-4">
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <motion.button
                 type="button"
                 whileHover={{ y: -1 }}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => onNavigate('events')}
-                className="group inline-flex cursor-pointer items-center gap-2 bg-[#1E3A8A] px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#172554] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A8A]"
+                className="group inline-flex cursor-pointer items-center gap-2 bg-[#0F2557] px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#172554] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A8A]"
               >
                 Explore Events
                 <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
@@ -97,6 +103,16 @@ export function HomePage({ events, notices, onNavigate }: HomePageProps) {
                   Create Student Account
                 </motion.button>
               )}
+
+              <motion.button
+                type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => onNavigate('campus-life')}
+                className="cursor-pointer border border-blue-800 bg-[#0F2557] px-5 py-3 text-sm font-semibold text-sky-100 transition-colors duration-150 hover:bg-[#172554]"
+              >
+                Societies &amp; Resources
+              </motion.button>
             </div>
           </motion.div>
 
@@ -116,63 +132,81 @@ export function HomePage({ events, notices, onNavigate }: HomePageProps) {
                 />
               </div>
               <figcaption className="border-t border-[#E5DEC9] bg-[#FAF7F0] px-4 py-2.5 font-serif text-xs italic text-[#57534E]">
-                Fig. 1 — University of the Punjab, Pothohar Campus, Gujar Khan.
+                Fig. 1 — {portalSettings.campusName}, {portalSettings.campusSubtitle}.
               </figcaption>
             </figure>
           </motion.div>
         </div>
 
-        {/* Operational Utility Strip (4-Column Full Width) */}
-        <div className="border-t border-[#E5DEC9] bg-white/92 backdrop-blur-md">
-          <div className="mx-auto grid max-w-6xl grid-cols-1 divide-y divide-[#E5DEC9] sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
-            <button
+        {/* Dark Blue Operational Utility Strip (4-Column Full Width) */}
+        <div className="border-t border-blue-900 bg-[#0F2557]">
+          <div className="mx-auto grid max-w-6xl grid-cols-1 divide-y divide-blue-800/80 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+            <motion.button
               type="button"
+              whileHover={{ y: -2 }}
               onClick={() => onNavigate('events')}
-              className="group cursor-pointer px-6 py-4 text-left transition-colors hover:bg-[#FAF7F0]"
+              className="group relative cursor-pointer bg-gradient-to-br from-[#0F2557] via-[#172554] to-[#1E3A8A] px-6 py-4 text-left text-white transition-colors hover:from-[#172554] hover:to-[#1E40AF]"
             >
-              <p className="text-xs font-medium uppercase tracking-wider text-[#78716C]">
+              <span className="absolute inset-x-0 top-0 h-[3px] bg-sky-400" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-sky-200">
                 Upcoming Calendar
               </p>
-              <p className="mt-1 font-mono text-lg font-medium tabular-nums text-[#1C1917] transition-colors group-hover:text-[#1E3A8A]">
+              <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-white transition-colors group-hover:text-sky-200">
                 <AnimatedCounter value={upcomingEvents.length} /> Active Events
               </p>
-            </button>
-            <div className="px-6 py-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-[#78716C]">
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileHover={{ y: -2 }}
+              onClick={() => onNavigate('campus-life')}
+              className="group relative cursor-pointer bg-gradient-to-br from-[#0F2557] via-[#172554] to-[#1E3A8A] px-6 py-4 text-left text-white transition-colors hover:from-[#172554] hover:to-[#1E40AF]"
+            >
+              <span className="absolute inset-x-0 top-0 h-[3px] bg-emerald-400" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-sky-200">
                 Participating Faculties
               </p>
-              <p className="mt-1 text-base font-semibold text-[#1C1917]">
-                IT &amp; Law Departments
+              <p
+                className="mt-1 truncate text-base font-semibold text-white transition-colors group-hover:text-sky-200"
+                title={portalSettings.departments.join(', ')}
+              >
+                {deptLabel}
               </p>
-            </div>
-            <button
+            </motion.button>
+
+            <motion.button
               type="button"
+              whileHover={{ y: -2 }}
               onClick={() =>
                 nextDeadlineEvent && user
                   ? onNavigate('register', nextDeadlineEvent.id)
                   : onNavigate('events')
               }
-              className="group cursor-pointer px-6 py-4 text-left transition-colors hover:bg-[#FAF7F0]"
+              className="group relative cursor-pointer bg-gradient-to-br from-[#0F2557] via-[#172554] to-[#1E3A8A] px-6 py-4 text-left text-white transition-colors hover:from-[#172554] hover:to-[#1E40AF]"
             >
-              <p className="text-xs font-medium uppercase tracking-wider text-[#78716C]">
+              <span className="absolute inset-x-0 top-0 h-[3px] bg-amber-400" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-sky-200">
                 Next Registration Cutoff
               </p>
-              <p className="mt-1 font-mono text-base font-medium tabular-nums text-[#9A3412] transition-transform duration-150 group-hover:translate-x-0.5">
+              <p className="mt-1 font-mono text-base font-semibold tabular-nums text-amber-300 transition-transform duration-150 group-hover:translate-x-0.5">
                 {nextDeadlineEvent ? formatDateDisplay(nextDeadlineEvent.deadline) : 'Check Schedule'}
               </p>
-            </button>
-            <button
+            </motion.button>
+
+            <motion.button
               type="button"
+              whileHover={{ y: -2 }}
               onClick={() => onNavigate('contact')}
-              className="group cursor-pointer px-6 py-4 text-left transition-colors hover:bg-[#FAF7F0]"
+              className="group relative cursor-pointer bg-gradient-to-br from-[#0F2557] via-[#172554] to-[#1E3A8A] px-6 py-4 text-left text-white transition-colors hover:from-[#172554] hover:to-[#1E40AF]"
             >
-              <p className="text-xs font-medium uppercase tracking-wider text-[#78716C]">
+              <span className="absolute inset-x-0 top-0 h-[3px] bg-cyan-400" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-sky-200">
                 Campus Helpdesk
               </p>
-              <p className="mt-1 font-mono text-sm font-medium tabular-nums text-[#1C1917] transition-colors group-hover:text-[#1E3A8A]">
-                Mon–Fri · 08:30–16:30
+              <p className="mt-1 truncate font-mono text-sm font-semibold tabular-nums text-white transition-colors group-hover:text-sky-200">
+                {portalSettings.helpdeskShort}
               </p>
-            </button>
+            </motion.button>
           </div>
         </div>
       </section>

@@ -1,21 +1,25 @@
 import { useState } from 'react';
 import { Calendar, Pin, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { CampusNotice } from '../types';
+import type { CampusNotice, PortalSettings } from '../types';
 import { formatDateDisplay } from '../utils/formatters';
 
 interface NoticesPageProps {
   notices: CampusNotice[];
   loading: boolean;
+  portalSettings: PortalSettings;
 }
 
 const EASE_EDITORIAL = [0.16, 1, 0.3, 1] as const;
 
-export function NoticesPage({ notices, loading }: NoticesPageProps) {
+export function NoticesPage({ notices, loading, portalSettings }: NoticesPageProps) {
   const [selectedCat, setSelectedCat] = useState('All');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const categories = ['All', ...Array.from(new Set(notices.map((n) => n.category)))];
+  const categories = [
+    'All',
+    ...Array.from(new Set([...portalSettings.noticeCategories, ...notices.map((n) => n.category)])),
+  ];
 
   const visible = notices.filter((n) => {
     const matchesCat = selectedCat === 'All' || n.category === selectedCat;
@@ -40,8 +44,8 @@ export function NoticesPage({ notices, loading }: NoticesPageProps) {
             Campus Notice Board
           </h1>
           <p className="mt-2 text-sm text-[#57534E]">
-            Verified departmental notices, examination memos, and campus schedules from PU Pothohar
-            Campus, Gujar Khan.
+            Verified departmental notices, examination memos, and campus schedules from{' '}
+            {portalSettings.campusName} · {portalSettings.campusSubtitle}.
           </p>
         </div>
 

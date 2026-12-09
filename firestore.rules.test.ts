@@ -1,6 +1,6 @@
 /**
- * Security Rules Verification Spec for Campus Connect (Phase 0 TDD)
- * Evaluates the "Dirty Dozen" adversarial payloads against firestore.rules.
+ * Security Rules Verification Spec for Campus Connect
+ * Evaluates adversarial payloads against firestore.rules.
  */
 
 export const DIRTY_DOZEN_CASES = [
@@ -8,35 +8,35 @@ export const DIRTY_DOZEN_CASES = [
     name: '1. Self-privilege escalation on /users/{uid}',
     collection: 'users',
     operation: 'create',
-    payload: { uid: 'u1', name: 'Attacker', email: 'a@test.com', role: 'admin', createdAt: 'SERVER_TIME' },
+    payload: { uid: 'u1', name: 'Attacker', email: 'a@test.com', role: 'admin', accessStatus: 'approved', createdAt: 'SERVER_TIME' },
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: '2. Ghost field injection on /registrations/{id}',
+    name: '2. Student self-approving pending or blocked accessStatus on /users/{uid}',
+    collection: 'users',
+    operation: 'update',
+    payload: { accessStatus: 'approved' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '3. Ghost field injection on /registrations/{id}',
     collection: 'registrations',
     operation: 'create',
     payload: { id: 'evt1__u1', user_id: 'u1', event_id: 'evt1', isAdminOverride: true },
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: '3. Cross-user registration impersonation',
+    name: '4. Cross-user registration impersonation',
     collection: 'registrations',
     operation: 'create',
     payload: { id: 'evt1__victim', user_id: 'victim', event_id: 'evt1', status: 'confirmed' },
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: '4. Orphaned registration referencing missing event',
+    name: '5. Blocked/Pending student creating registration or message',
     collection: 'registrations',
     operation: 'create',
-    payload: { id: 'missing_evt__u1', user_id: 'u1', event_id: 'missing_evt', status: 'confirmed' },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '5. Registration without atomic event registered_count increment',
-    collection: 'registrations',
-    operation: 'create',
-    payload: { id: 'evt1__u1', user_id: 'u1', event_id: 'evt1', status: 'confirmed' },
+    payload: { id: 'evt1__blocked', user_id: 'blocked', event_id: 'evt1', status: 'confirmed' },
     expected: 'PERMISSION_DENIED',
   },
   {
@@ -47,17 +47,17 @@ export const DIRTY_DOZEN_CASES = [
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: '7. Student reopening a cancelled registration',
-    collection: 'registrations',
-    operation: 'update',
-    payload: { status: 'confirmed' },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '8. Student bypassing cancel_requested directly to cancelled',
+    name: '7. Student bypassing cancel_requested directly to cancelled',
     collection: 'registrations',
     operation: 'update',
     payload: { status: 'cancelled' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '8. Non-admin modifying /settings/portal configuration',
+    collection: 'settings',
+    operation: 'update',
+    payload: { id: 'portal', requireUserApproval: false },
     expected: 'PERMISSION_DENIED',
   },
   {
@@ -68,8 +68,8 @@ export const DIRTY_DOZEN_CASES = [
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: '10. Student listing other users registrations or messages',
-    collection: 'registrations',
+    name: '10. Student listing other users, registrations, or messages',
+    collection: 'users',
     operation: 'list',
     payload: {},
     expected: 'PERMISSION_DENIED',

@@ -2,7 +2,7 @@
   "entities": {
     "User": {
       "title": "User",
-      "description": "Registered Campus Connect user profile isolated by UID.",
+      "description": "Registered Campus Connect user profile with admin login approval state.",
       "type": "object",
       "properties": {
         "uid": {
@@ -21,16 +21,47 @@
           "format": "email",
           "maxLength": 190
         },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "providerId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
         "role": {
           "type": "string",
           "enum": ["student", "admin"]
+        },
+        "accessStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "blocked"]
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "maxLength": 40
         },
         "createdAt": {
           "type": "string",
           "format": "date-time"
         }
       },
-      "required": ["uid", "name", "email", "role", "createdAt"]
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "phoneNumber",
+        "providerId",
+        "role",
+        "accessStatus",
+        "lastLoginAt",
+        "createdAt"
+      ]
     },
     "AdminMember": {
       "title": "AdminMember",
@@ -65,6 +96,104 @@
       },
       "required": ["uid", "email", "name", "addedBy", "createdAt"]
     },
+    "PortalSettings": {
+      "title": "PortalSettings",
+      "description": "Dynamic admin-managed campus configuration: departments, categories, contact details, and approval policy.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["portal"]
+        },
+        "portalName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "campusName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "campusSubtitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "contactEmail": {
+          "type": "string",
+          "maxLength": 190
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "contactAddress": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 240
+        },
+        "officeHours": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "helpdeskShort": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "contactDescription": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 500
+        },
+        "departments": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "eventCategories": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "noticeCategories": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "requireUserApproval": {
+          "type": "boolean"
+        },
+        "customRegistrationFields": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "hiddenBuiltinFields": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "portalName",
+        "campusName",
+        "campusSubtitle",
+        "contactEmail",
+        "contactPhone",
+        "contactAddress",
+        "officeHours",
+        "helpdeskShort",
+        "contactDescription",
+        "departments",
+        "eventCategories",
+        "noticeCategories",
+        "requireUserApproval",
+        "updatedAt"
+      ]
+    },
     "CampusEvent": {
       "title": "CampusEvent",
       "description": "Official campus event listing and seat capacity counter.",
@@ -83,14 +212,8 @@
         },
         "category": {
           "type": "string",
-          "enum": [
-            "Academic",
-            "Technical",
-            "Sports",
-            "Cultural",
-            "Career",
-            "Student Activities"
-          ]
+          "minLength": 2,
+          "maxLength": 60
         },
         "event_date": {
           "type": "string",
@@ -200,7 +323,8 @@
         },
         "department": {
           "type": "string",
-          "enum": ["IT", "Law"]
+          "minLength": 2,
+          "maxLength": 60
         },
         "roll_number": {
           "type": "string",
@@ -211,9 +335,16 @@
         "semester": {
           "type": "integer"
         },
+        "participant_role": {
+          "type": "string",
+          "enum": ["Player", "Supporter", "Participant"]
+        },
         "notes": {
           "type": "string",
           "maxLength": 255
+        },
+        "custom_fields": {
+          "type": "object"
         },
         "status": {
           "type": "string",
@@ -239,6 +370,7 @@
         "department",
         "roll_number",
         "semester",
+        "participant_role",
         "notes",
         "status",
         "registration_date",
@@ -408,16 +540,152 @@
         "created_at",
         "createdAt"
       ]
+    },
+    "CampusUpdate": {
+      "title": "CampusUpdate",
+      "description": "Real-time campus notification broadcast pushed to account holders' devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "body": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "type": {
+          "type": "string",
+          "enum": ["event", "notice", "society", "resource", "announcement"]
+        },
+        "targetPage": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "created_at": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "body", "type", "targetPage", "created_at", "createdAt"]
+    },
+    "CampusSociety": {
+      "title": "CampusSociety",
+      "description": "Official student society or club managed by campus administration.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "department": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "advisor": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "president": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "schedule": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "department", "advisor", "president", "schedule", "description", "createdAt"]
+    },
+    "CampusResource": {
+      "title": "CampusResource",
+      "description": "Official timetable, datesheet, handbook, transport route, or portal link.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "category", "description", "url", "date", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/User" },
-      "description": "User profiles restricted to owner or admin."
+      "description": "User profiles restricted to owner or admin, with login approval status."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminMember" },
       "description": "Administrator directory managed by verified admins."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PortalSettings" },
+      "description": "Publicly readable portal configuration edited exclusively by verified admins."
     },
     "/events/{eventId}": {
       "schema": { "$ref": "#/entities/CampusEvent" },
@@ -438,6 +706,18 @@
     "/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ContactMessage" },
       "description": "Private contact desk inquiries restricted to sender and admin."
+    },
+    "/updates/{updateId}": {
+      "schema": { "$ref": "#/entities/CampusUpdate" },
+      "description": "Live campus announcement & device notification feed."
+    },
+    "/societies/{societyId}": {
+      "schema": { "$ref": "#/entities/CampusSociety" },
+      "description": "Official campus student societies and clubs."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/CampusResource" },
+      "description": "Official campus timetables, bus routes, and academic resources."
     }
   }
 }

@@ -1,33 +1,59 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Calendar, MapPin } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Calendar, Flag, MapPin, Trophy } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AccessGateNotice } from '../components/AccessGateNotice';
 import { EmailVerificationNotice } from '../components/SignInMethodsPanel';
 import { useAuth } from '../context/AuthContext';
 import type { AppPage } from '../context/AuthContext';
 import { createRegistration, formatFirebaseErrorMessage } from '../services/campusFirestore';
-import type { CampusEvent } from '../types';
+import type { CampusEvent, ParticipantRole, PortalSettings } from '../types';
+import { isSportsEventCategory } from '../types';
 import { formatDateDisplay, formatTimeDisplay } from '../utils/formatters';
 
 interface RegisterPageProps {
   event: CampusEvent | undefined;
+  portalSettings: PortalSettings;
   onSuccess: (message: string) => void;
   onNavigate: (page: AppPage) => void;
 }
 
-export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps) {
+export function RegisterPage({
+  event,
+  portalSettings,
+  onSuccess,
+  onNavigate,
+}: RegisterPageProps) {
   const { user } = useAuth();
+  const departments = portalSettings.departments;
 
   const nameParts = (user?.name || '').trim().split(/\s+/);
   const [firstName, setFirstName] = useState(nameParts[0] || '');
   const [lastName, setLastName] = useState(nameParts.slice(1).join(' ') || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState('');
-  const [department, setDepartment] = useState<'IT' | 'Law'>('IT');
+  const initialDept =
+    user?.department && departments.includes(user.department)
+      ? user.department
+      : departments[0] || 'IT';
+  const [department, setDepartment] = useState<string>(initialDept);
   const [rollNumber, setRollNumber] = useState('');
   const [semester, setSemester] = useState<number>(1);
+  const [participantRole, setParticipantRole] = useState<ParticipantRole>('Player');
   const [notes, setNotes] = useState('');
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const hiddenBuiltins = new Set(portalSettings.hiddenBuiltinFields || []);
+  const customFields = portalSettings.customRegistrationFields || [];
+
+  useEffect(() => {
+    if (user?.department && departments.includes(user.department)) {
+      setDepartment(user.department);
+    } else if (departments.length > 0 && !departments.includes(department)) {
+      setDepartment(departments[0]);
+    }
+  }, [departments, department, user?.department]);
 
   if (!user) {
     return (
@@ -35,7 +61,7 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
         <div className="border border-[#E5DEC9] bg-white p-8 text-center">
           <h1 className="font-serif text-2xl font-semibold text-[#1C1917]">Sign in required</h1>
           <p className="mt-2 text-sm text-[#57534E]">
-            Please sign in with Google, Email, or Phone to complete event registration.
+            Please sign in with Google or Email to complete event registration.
           </p>
           <button
             type="button"
@@ -64,6 +90,10 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
     );
   }
 
+  if (user.role !== 'admin' && user.accessStatus !== 'approved') {
+    return <AccessGateNotice portalSettings={portalSettings} />;
+  }
+
   if (!event) {
     return (
       <main className="mx-auto max-w-xl px-6 py-16">
@@ -84,11 +114,25 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
     );
   }
 
+  const isSportsEvent = isSportsEventCategory(event.category);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
     const cleanPhone = phone.replace(/[\s-]/g, '');
+    const showEmail = !hiddenBuiltins.has('email');
+    const showDept = !hiddenBuiltins.has('department');
+    const showSemester = !hiddenBuiltins.has('semester');
+    const showNotes = !hiddenBuiltins.has('notes');
+
+    const effectiveEmail = showEmail ? email.trim() : '';
+    const effectiveDept = showDept
+      ? department.trim()
+      : (user.department || departments[0] || 'IT').trim();
+    const effectiveSemester = showSemester ? semester : 1;
+    const effectiveNotes = showNotes ? notes.trim() : '';
+
     if (firstName.trim().length < 2 || firstName.trim().length > 50) {
       setError('First name must be between 2 and 50 characters.');
       return;
@@ -97,7 +141,7 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
       setError('Last name must be between 2 and 50 characters.');
       return;
     }
-    if (email.trim() !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (effectiveEmail !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(effectiveEmail)) {
       setError('Please enter a valid email address, or leave it empty.');
       return;
     }
@@ -105,14 +149,32 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
       setError('Please enter a valid mobile number, for example 03001234567.');
       return;
     }
+    if (!effectiveDept || effectiveDept.length < 2) {
+      setError('Please select a valid department.');
+      return;
+    }
     if (!/^[A-Za-z0-9\-\/]{3,30}$/.test(rollNumber.trim())) {
       setError('Please enter a valid roll number (letters, numbers, - or /).');
       return;
     }
-    if (notes.trim().length > 255) {
+    if (effectiveNotes.length > 255) {
       setError('Notes must be 255 characters or fewer.');
       return;
     }
+
+    const customPayload: Record<string, string> = {};
+    for (const fld of customFields) {
+      const rawVal = (customValues[fld.id] || '').trim();
+      if (fld.required && !rawVal) {
+        setError(`Please fill in "${fld.label}".`);
+        return;
+      }
+      if (rawVal) {
+        customPayload[fld.label] = rawVal.slice(0, 300);
+      }
+    }
+
+    const submittedRole: ParticipantRole = isSportsEvent ? participantRole : 'Participant';
 
     setSubmitting(true);
     try {
@@ -120,14 +182,20 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
         event_id: event.id,
         first_name: firstName.trim(),
         last_name: lastName.trim(),
-        email: email.trim(),
+        email: effectiveEmail,
         phone: cleanPhone,
-        department,
+        department: effectiveDept,
         roll_number: rollNumber.trim(),
-        semester,
-        notes: notes.trim(),
+        semester: effectiveSemester,
+        participant_role: submittedRole,
+        notes: effectiveNotes,
+        custom_fields: customPayload,
       });
-      onSuccess(`Registration confirmed for ${event.title}.`);
+      onSuccess(
+        isSportsEvent
+          ? `Registration confirmed (${submittedRole}) for ${event.title}.`
+          : `Registration confirmed for ${event.title}.`
+      );
     } catch (err) {
       setError(formatFirebaseErrorMessage(err) || 'Unable to complete registration.');
     } finally {
@@ -212,21 +280,23 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
           </div>
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <div>
-              <label htmlFor="reg-email" className="block text-xs font-semibold text-[#1C1917]">
-                Email (optional)
-              </label>
-              <input
-                id="reg-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="student@pu.edu.pk"
-                className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
-              />
-            </div>
+            {!hiddenBuiltins.has('email') && (
+              <div>
+                <label htmlFor="reg-email" className="block text-xs font-semibold text-[#1C1917]">
+                  Email (optional)
+                </label>
+                <input
+                  id="reg-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="student@pu.edu.pk"
+                  className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+                />
+              </div>
+            )}
 
-            <div>
+            <div className={hiddenBuiltins.has('email') ? 'sm:col-span-2' : ''}>
               <label htmlFor="reg-phone" className="block text-xs font-semibold text-[#1C1917]">
                 Contact number
               </label>
@@ -243,22 +313,33 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
           </div>
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-            <div>
-              <label htmlFor="reg-dept" className="block text-xs font-semibold text-[#1C1917]">
-                Department
-              </label>
-              <select
-                id="reg-dept"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value as 'IT' | 'Law')}
-                className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
-              >
-                <option value="IT">IT</option>
-                <option value="Law">Law</option>
-              </select>
-            </div>
+            {!hiddenBuiltins.has('department') && (
+              <div>
+                <label htmlFor="reg-dept" className="block text-xs font-semibold text-[#1C1917]">
+                  Department
+                </label>
+                <select
+                  id="reg-dept"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+                >
+                  {departments.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-            <div>
+            <div
+              className={
+                hiddenBuiltins.has('department') && hiddenBuiltins.has('semester')
+                  ? 'sm:col-span-3'
+                  : ''
+              }
+            >
               <label htmlFor="reg-roll" className="block text-xs font-semibold text-[#1C1917]">
                 Roll number
               </label>
@@ -273,44 +354,189 @@ export function RegisterPage({ event, onSuccess, onNavigate }: RegisterPageProps
               />
             </div>
 
-            <div>
-              <label htmlFor="reg-semester" className="block text-xs font-semibold text-[#1C1917]">
-                Semester
-              </label>
-              <select
-                id="reg-semester"
-                value={semester}
-                onChange={(e) => setSemester(Number(e.target.value))}
-                className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
-              >
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
-                  <option key={sem} value={sem}>
-                    Semester {sem}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!hiddenBuiltins.has('semester') && (
+              <div>
+                <label htmlFor="reg-semester" className="block text-xs font-semibold text-[#1C1917]">
+                  Semester
+                </label>
+                <select
+                  id="reg-semester"
+                  value={semester}
+                  onChange={(e) => setSemester(Number(e.target.value))}
+                  className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
+                    <option key={sem} value={sem}>
+                      Semester {sem}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
-          <div>
-            <div className="flex items-center justify-between">
-              <label htmlFor="reg-notes" className="block text-xs font-semibold text-[#1C1917]">
-                Notes (optional)
-              </label>
-              <span className="font-mono text-[11px] tabular-nums text-[#78716C]">
-                {notes.length}/255
+          {isSportsEvent && (
+            <div>
+              <span className="block text-xs font-semibold text-[#1C1917]">
+                Sports Participation Role
               </span>
+              <p className="mt-0.5 text-[11px] text-[#57534E]">
+                Choose whether you are registering as an active Player or as a Supporter.
+              </p>
+              <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setParticipantRole('Player')}
+                  className={`flex cursor-pointer items-start gap-3 border p-3.5 text-left transition-all ${
+                    participantRole === 'Player'
+                      ? 'border-[#1E3A8A] bg-[#0F2557] text-white shadow-sm'
+                      : 'border-[#D6CEBE] bg-[#FBF9F5] text-[#1C1917] hover:border-[#1E3A8A]'
+                  }`}
+                >
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      participantRole === 'Player'
+                        ? 'bg-white/15 text-sky-200'
+                        : 'bg-[#1E3A8A]/10 text-[#1E3A8A]'
+                    }`}
+                  >
+                    <Trophy className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold">Player (Active Participant)</p>
+                    <p
+                      className={`mt-0.5 text-[11px] ${
+                        participantRole === 'Player' ? 'text-blue-100' : 'text-[#57534E]'
+                      }`}
+                    >
+                      Competing athlete or team squad member
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setParticipantRole('Supporter')}
+                  className={`flex cursor-pointer items-start gap-3 border p-3.5 text-left transition-all ${
+                    participantRole === 'Supporter'
+                      ? 'border-[#1E3A8A] bg-[#0F2557] text-white shadow-sm'
+                      : 'border-[#D6CEBE] bg-[#FBF9F5] text-[#1C1917] hover:border-[#1E3A8A]'
+                  }`}
+                >
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      participantRole === 'Supporter'
+                        ? 'bg-white/15 text-sky-200'
+                        : 'bg-[#1E3A8A]/10 text-[#1E3A8A]'
+                    }`}
+                  >
+                    <Flag className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold">Supporter (Audience / Cheer)</p>
+                    <p
+                      className={`mt-0.5 text-[11px] ${
+                        participantRole === 'Supporter' ? 'text-blue-100' : 'text-[#57534E]'
+                      }`}
+                    >
+                      Attending in support of department or team
+                    </p>
+                  </div>
+                </button>
+              </div>
             </div>
-            <textarea
-              id="reg-notes"
-              rows={3}
-              maxLength={255}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Anything the organizer should know (team name, accessibility requirements, etc.)"
-              className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
-            />
-          </div>
+          )}
+
+          {/* Dynamic Admin-Configured Rows & Boxes */}
+          {customFields.length > 0 && (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              {customFields.map((fld) => {
+                const val = customValues[fld.id] || '';
+                const inputId = `reg-custom-${fld.id}`;
+                const colClass =
+                  fld.width === 'full' || fld.type === 'textarea' ? 'sm:col-span-2' : '';
+                return (
+                  <div key={fld.id} className={colClass}>
+                    <label htmlFor={inputId} className="block text-xs font-semibold text-[#1C1917]">
+                      {fld.label}
+                      {fld.required ? (
+                        <span className="ml-1 text-[#9A3412]">*</span>
+                      ) : (
+                        <span className="ml-1 font-normal text-[#78716C]">(optional)</span>
+                      )}
+                    </label>
+
+                    {fld.type === 'textarea' ? (
+                      <textarea
+                        id={inputId}
+                        rows={3}
+                        maxLength={300}
+                        required={fld.required}
+                        value={val}
+                        onChange={(e) =>
+                          setCustomValues((prev) => ({ ...prev, [fld.id]: e.target.value }))
+                        }
+                        placeholder={fld.placeholder}
+                        className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+                      />
+                    ) : fld.type === 'select' ? (
+                      <select
+                        id={inputId}
+                        required={fld.required}
+                        value={val}
+                        onChange={(e) =>
+                          setCustomValues((prev) => ({ ...prev, [fld.id]: e.target.value }))
+                        }
+                        className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+                      >
+                        <option value="">{fld.placeholder || `-- Select ${fld.label} --`}</option>
+                        {(fld.options || []).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id={inputId}
+                        type={fld.type}
+                        required={fld.required}
+                        maxLength={300}
+                        value={val}
+                        onChange={(e) =>
+                          setCustomValues((prev) => ({ ...prev, [fld.id]: e.target.value }))
+                        }
+                        placeholder={fld.placeholder}
+                        className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {!hiddenBuiltins.has('notes') && (
+            <div>
+              <div className="flex items-center justify-between">
+                <label htmlFor="reg-notes" className="block text-xs font-semibold text-[#1C1917]">
+                  Notes (optional)
+                </label>
+                <span className="font-mono text-[11px] tabular-nums text-[#78716C]">
+                  {notes.length}/255
+                </span>
+              </div>
+              <textarea
+                id="reg-notes"
+                rows={3}
+                maxLength={255}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Anything the organizer should know (team name, accessibility requirements, etc.)"
+                className="mt-1.5 w-full border border-[#D6CEBE] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#1C1917] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+              />
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#E5DEC9] pt-5">
             <button
